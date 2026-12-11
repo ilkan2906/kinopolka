@@ -90,12 +90,24 @@ async function prepare() {
   };
 }
 
-const vapid: VapidKeys = {
-  publicKey:
-    "BIeySkkoPu_0_PJAJzK6TiDRAFfunzaf527dN2OxmJ-rKhNleQs-fjBdrmJUTGLFV9gFxOtdLVoW0IGuJ-hFkcA",
-  privateKey: "GlilLozvA4rZgX5qwtFHZaOqXhCoKYNwkTuLkMROKsY",
-  subject: "mailto:test@example.com",
-};
+const vapidSubject = "mailto:test@example.com";
+
+// Ключи генерируются в тесте: настоящие VAPID-секреты в коде не хранятся.
+async function makeVapid(): Promise<VapidKeys> {
+  const pair = (await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign"],
+  )) as CryptoKeyPair;
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  return {
+    publicKey: bytesToBase64Url(raw),
+    privateKey: jwk.d ?? "",
+    subject: vapidSubject,
+  };
+}
+
 
 describe("Web Push", () => {
   it("пакет расшифровывается так же, как в браузере", async () => {
@@ -115,6 +127,7 @@ describe("Web Push", () => {
   });
 
   it("VAPID-подпись проверяется публичным ключом", async () => {
+    const vapid = await makeVapid();
     const authorization = await buildVapidAuth(subscription.endpoint, vapid);
     expect(authorization.startsWith("vapid t=")).toBe(true);
     const jwt = authorization.slice("vapid t=".length).split(", k=")[0];
