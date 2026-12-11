@@ -665,6 +665,15 @@ function mapType(row: TypeRow): TypeDef {
 const PROFILE_COLUMNS =
   "id,name,initials,color,role,username,created_at,updated_at";
 
+// Лента хранит только последнюю неделю: старое удаляет prune_history() в базе
+// по расписанию, а клиент и не просит больше — иначе история растёт вечно
+// и каждая загрузка тянет мегабайты.
+const HISTORY_DAYS = 7;
+
+function historySince() {
+  return new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString();
+}
+
 // Почтa участников видит только главный владелец полки: колонка email закрыта
 // для клиентов (миграция v12), а владельцу её отдаёт служебная функция
 // member_emails(). Пока миграция не применена, читаем колонку напрямую —
@@ -747,6 +756,7 @@ async function fetchAllUnsafe() {
         client
           .from("history")
           .select("*")
+          .gte("at", historySince())
           .order("at", { ascending: false })
           .range(from, to),
       ),

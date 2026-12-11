@@ -21,7 +21,9 @@ import { Poster } from "./poster";
 import { Avatar, Badge, Button } from "./ui";
 
 type FeedFilter = "all" | "created" | "status" | "rating" | "episodes" | "notes";
-type PeriodFilter = "all" | "today" | "7d" | "30d";
+// Лента хранит события только за последнюю неделю: старое чистится в базе
+// по расписанию, а периодов больше двух — «сегодня» и «7 дней».
+type PeriodFilter = "today" | "7d";
 
 // Что не показываем в ленте: списки и коллекции — это внутренняя раскладка
 // полки, а не событие «посмотрел/оценил». В карточке тайтла эти изменения
@@ -53,10 +55,8 @@ const FILTERS: { id: FeedFilter; label: string; fields: string[] }[] = [
 ];
 
 const PERIODS: { id: PeriodFilter; label: string }[] = [
-  { id: "all", label: "За всё время" },
+  { id: "7d", label: "За 7 дней" },
   { id: "today", label: "Сегодня" },
-  { id: "7d", label: "7 дней" },
-  { id: "30d", label: "30 дней" },
 ];
 
 const PAGE = 60;
@@ -126,7 +126,7 @@ export function ActivityView({
 }) {
   const [filter, setFilter] = useState<FeedFilter>("all");
   const [person, setPerson] = useState<string>("all");
-  const [period, setPeriod] = useState<PeriodFilter>("all");
+  const [period, setPeriod] = useState<PeriodFilter>("7d");
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(PAGE);
   const [cleanupOpen, setCleanupOpen] = useState(false);
@@ -151,7 +151,6 @@ export function ActivityView({
   }, [history, users]);
 
   const cutoff = useMemo(() => {
-    if (period === "all") return 0;
     if (period === "today") {
       const now = new Date(NOW);
       return new Date(
@@ -160,7 +159,7 @@ export function ActivityView({
         now.getDate(),
       ).getTime();
     }
-    return NOW - (period === "7d" ? 7 : 30) * 86_400_000;
+    return NOW - 7 * 86_400_000;
   }, [period]);
 
   const activePerson = person === "me" ? currentUserId : person;
@@ -211,11 +210,11 @@ export function ActivityView({
   ]);
 
   const hasExtraFilters =
-    person !== "all" || period !== "all" || query.trim() !== "";
+    person !== "all" || period !== "7d" || query.trim() !== "";
 
   const resetExtraFilters = () => {
     setPerson("all");
-    setPeriod("all");
+    setPeriod("7d");
     setQuery("");
     setShown(PAGE);
   };
