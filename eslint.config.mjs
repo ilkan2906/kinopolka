@@ -18,6 +18,8 @@ const eslintConfig = defineConfig([
     ".open-next/**",
     ".wrangler/**",
     "cloudflare-env.d.ts",
+    // Личные бэкапы и старые версии файлов.
+    "_backups/**",
   ]),
 ]);
 
