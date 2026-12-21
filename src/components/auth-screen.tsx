@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
   Clapperboard,
@@ -67,6 +67,31 @@ export function AuthScreen({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const autoLoginTried = useRef(false);
+
+  // QR-код из профиля ведёт на «сайт/?code=XXXX-XXXX». Такой адрес сразу
+  // пробуем превратить в вход: человеку ничего вводить не нужно.
+  useEffect(() => {
+    if (autoLoginTried.current) return;
+    const raw = new URLSearchParams(window.location.search).get("code")?.trim();
+    if (!raw) return;
+    autoLoginTried.current = true;
+    void (async () => {
+      setMode("code");
+      setCode(raw.toUpperCase());
+      if (!signInWithCode) return;
+      setBusy(true);
+      const result = await signInWithCode(raw);
+      if (result.error) {
+        setError(result.error);
+        setBusy(false);
+        return;
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete("code");
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    })();
+  }, [signInWithCode]);
 
   const backToLogin = () => {
     setMode("code");
@@ -445,7 +470,8 @@ export function AuthScreen({
                   </div>
                   <span className="mt-1 block text-[9.5px] leading-relaxed text-faint">
                     Это личный код из профиля, а не код подтверждения почты.
-                    Дефис можно не вводить.
+                    Дефис можно не вводить. Или откройте сайт камерой телефона
+                    по QR-коду из профиля — вход произойдёт сам.
                   </span>
                 </label>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[10px] font-semibold">

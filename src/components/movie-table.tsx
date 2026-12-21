@@ -1,6 +1,14 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -66,7 +74,7 @@ import {
 } from "@/lib/utils";
 import { RatingValue, StatusPill, TypeChip } from "./badges";
 import { HistoryPanel } from "./history-panel";
-import { Poster } from "./poster";
+import { Poster, PosterSettingsContext } from "./poster";
 import { PosterLightbox } from "./poster-lightbox";
 import {
   Badge,
@@ -1476,6 +1484,9 @@ const MovieCard = memo(function MovieCard({
   onDelete,
   onUpdate,
   onZoomPoster,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
 }: {
   movie: Movie;
   editable: boolean;
@@ -1487,7 +1498,14 @@ const MovieCard = memo(function MovieCard({
   onDelete: (movie: Movie) => void;
   onUpdate: (id: string, patch: Partial<Movie>) => void;
   onZoomPoster: (movie: Movie) => void;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: () => void;
 }) {
+  // Постеры в плитке уважают настройку «Показывать постеры» — раньше картинка
+  // рисовалась здесь напрямую и настройку не замечала.
+  const showPosters = useContext(PosterSettingsContext);
+  const posterVisible = showPosters && Boolean(movie.posterUrl);
   const missingFields = missingKeyFieldLabels(movie);
   const listDots = movie.listIds
     .map((id) => listById.get(id))
@@ -1517,7 +1535,7 @@ const MovieCard = memo(function MovieCard({
         }}
         className="relative aspect-[2/3] cursor-pointer overflow-hidden bg-surface-3"
       >
-        {movie.posterUrl ? (
+        {posterVisible ? (
           // eslint-disable-next-line @next/next/no-img-element -- постер идёт через прокси
           <img
             src={movie.posterUrl}
@@ -1534,7 +1552,19 @@ const MovieCard = memo(function MovieCard({
           />
         )}
         <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-1 bg-gradient-to-b from-black/60 to-transparent p-1.5">
-          {pill}
+          <span className="flex items-center gap-1">
+            {selectable && onToggleSelect && (
+              <input
+                type="checkbox"
+                checked={selected}
+                onClick={(event) => event.stopPropagation()}
+                onChange={onToggleSelect}
+                aria-label={`Выбрать «${movie.title}»`}
+                className="pointer-events-auto h-4 w-4 cursor-pointer accent-[var(--accent)]"
+              />
+            )}
+            {pill}
+          </span>
           {movie.rating !== null && (
             <span className="inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/55 px-1.5 py-0.5 text-[10px] font-bold text-white backdrop-blur">
               <Star className="h-2.5 w-2.5 fill-current text-accent" />
@@ -1562,7 +1592,7 @@ const MovieCard = memo(function MovieCard({
               </span>
             )}
           </div>
-          {movie.posterUrl && (
+          {posterVisible && (
             <button
               type="button"
               title="Увеличить постер"
@@ -1684,6 +1714,9 @@ const MovieListRow = memo(function MovieListRow({
   onEdit,
   onDelete,
   onZoomPoster,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
 }: {
   movie: Movie;
   editable: boolean;
@@ -1693,7 +1726,12 @@ const MovieListRow = memo(function MovieListRow({
   onEdit: (movie: Movie) => void;
   onDelete: (movie: Movie) => void;
   onZoomPoster: (movie: Movie) => void;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: () => void;
 }) {
+  const showPosters = useContext(PosterSettingsContext);
+  const posterVisible = showPosters && Boolean(movie.posterUrl);
   const missingFields = missingKeyFieldLabels(movie);
   const ownerId = statuses[0]?.ownerId ?? "";
   const isSeries = Boolean(
@@ -1713,18 +1751,34 @@ const MovieListRow = memo(function MovieListRow({
       }}
       className="group flex cursor-pointer items-center gap-3 px-3 py-2 transition hover:bg-surface-2/60"
     >
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onZoomPoster(movie);
-        }}
-        title="Увеличить постер"
-        aria-label={`Увеличить постер «${movie.title}»`}
-        className="shrink-0 cursor-zoom-in rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-      >
-        <Poster movie={movie} variant="sm" customTypes={types} />
-      </button>
+      {selectable && onToggleSelect && (
+        <input
+          type="checkbox"
+          checked={selected}
+          onClick={(event) => event.stopPropagation()}
+          onChange={onToggleSelect}
+          aria-label={`Выбрать «${movie.title}»`}
+          className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--accent)]"
+        />
+      )}
+      {posterVisible ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onZoomPoster(movie);
+          }}
+          title="Увеличить постер"
+          aria-label={`Увеличить постер «${movie.title}»`}
+          className="shrink-0 cursor-zoom-in rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+        >
+          <Poster movie={movie} variant="sm" customTypes={types} />
+        </button>
+      ) : (
+        <span className="shrink-0">
+          <Poster movie={movie} variant="sm" customTypes={types} />
+        </span>
+      )}
 
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -1911,6 +1965,10 @@ export function MovieTable({
   const selectableMovies = useMemo(
     () => (canEdit ? editableMovies : canCopy ? movies : []),
     [canEdit, canCopy, editableMovies, movies],
+  );
+  const selectableSet = useMemo(
+    () => new Set(selectableMovies.map((movie) => movie.id)),
+    [selectableMovies],
   );
   const selectedIds = useMemo(
     () => selectableMovies.filter((movie) => selected.has(movie.id)).map((movie) => movie.id),
@@ -2219,179 +2277,7 @@ export function MovieTable({
     );
   }
 
-  if (settings.layout === "list") {
-    return (
-      <div>
-        <div className="mb-2 flex items-center justify-end">
-          <ViewToggle layout={settings.layout} onChange={onLayoutChange} />
-        </div>
-
-        <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-soft">
-          <div className="divide-y divide-line/70">
-            {shownMovies.map((movie) => (
-              <MovieListRow
-                key={movie.id}
-                movie={movie}
-                editable={canEditMovie(movie)}
-                types={types}
-                statuses={statuses}
-                onOpen={onOpenMovie}
-                onEdit={onEditMovie}
-                onDelete={onDeleteMovie}
-                onZoomPoster={setZoomPoster}
-              />
-            ))}
-          </div>
-
-          {hiddenCount > 0 && (
-            <div
-              ref={sentinelRef}
-              className="flex flex-col items-center gap-1.5 border-t border-line bg-surface px-4 py-3"
-            >
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setRenderLimit((current) =>
-                    Math.min(current + RENDER_CHUNK, movies.length),
-                  )
-                }
-              >
-                Показать ещё {Math.min(RENDER_CHUNK, hiddenCount)}
-              </Button>
-              <span className="text-[10px] text-faint">
-                Показано {shownMovies.length} из {movies.length} — остальные
-                подгрузятся при прокрутке
-              </span>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-2/40 px-4 py-2.5 text-[10.5px] text-muted">
-            <div className="flex items-center gap-2.5">
-              <span>
-                {movies.length}{" "}
-                {plural(movies.length, "тайтл", "тайтла", "тайтлов")}
-              </span>
-              <span className="text-line-strong">·</span>
-              <span>{totals.hours} просмотра</span>
-            </div>
-            <span className="inline-flex items-center gap-1.5 text-faint">
-              <MousePointer2 className="h-3 w-3" />
-              Клик по строке открывает тайтл
-            </span>
-          </div>
-        </div>
-
-        <PosterLightbox
-          open={Boolean(zoomPoster)}
-          movie={zoomPoster}
-          onClose={() => setZoomPoster(null)}
-        />
-      </div>
-    );
-  }
-
-  if (settings.layout === "grid") {
-    return (
-      <div>
-        <div className="mb-2 flex items-center justify-end">
-          <ViewToggle layout={settings.layout} onChange={onLayoutChange} />
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-          {shownMovies.map((movie) => (
-            <MovieCard
-              key={movie.id}
-              movie={movie}
-              editable={canEditMovie(movie)}
-              types={types}
-              statuses={statuses}
-              listById={listById}
-              onOpen={onOpenMovie}
-              onEdit={onEditMovie}
-              onDelete={onDeleteMovie}
-              onUpdate={onUpdateMovie}
-              onZoomPoster={setZoomPoster}
-            />
-          ))}
-        </div>
-
-        {hiddenCount > 0 && (
-          <div
-            ref={sentinelRef}
-            className="mt-2 flex flex-col items-center gap-1.5 rounded-xl border border-dashed border-line bg-surface px-4 py-3"
-          >
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setRenderLimit((current) =>
-                  Math.min(current + RENDER_CHUNK, movies.length),
-                )
-              }
-            >
-              Показать ещё {Math.min(RENDER_CHUNK, hiddenCount)}
-            </Button>
-            <span className="text-[10px] text-faint">
-              Показано {shownMovies.length} из {movies.length} — остальные
-              подгрузятся при прокрутке
-            </span>
-          </div>
-        )}
-
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[10.5px] text-muted">
-          <div className="flex items-center gap-2.5">
-            <span>
-              {movies.length}{" "}
-              {plural(movies.length, "тайтл", "тайтла", "тайтлов")}
-            </span>
-            <span className="text-line-strong">·</span>
-            <span>{totals.hours} просмотра</span>
-          </div>
-          <span className="inline-flex items-center gap-1.5 text-faint">
-            <MousePointer2 className="h-3 w-3" />
-            Клик по карточке открывает тайтл
-          </span>
-        </div>
-
-        <PosterLightbox
-          open={Boolean(zoomPoster)}
-          movie={zoomPoster}
-          onClose={() => setZoomPoster(null)}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <div className="mb-2 flex flex-wrap items-center justify-end gap-1.5">
-        <span className="mr-0.5 hidden text-[10px] font-semibold uppercase tracking-wider text-faint sm:inline">
-          Столбцы
-        </span>
-        <IconButton
-          label="Прокрутить таблицу влево"
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            tableScrollRef.current?.scrollBy({ left: -420, behavior: "smooth" })
-          }
-        >
-          <ChevronLeft className="h-3.5 w-3.5" />
-        </IconButton>
-        <IconButton
-          label="Прокрутить таблицу вправо"
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            tableScrollRef.current?.scrollBy({ left: 420, behavior: "smooth" })
-          }
-        >
-          <ChevronRight className="h-3.5 w-3.5" />
-        </IconButton>
-        <ViewToggle layout={settings.layout} onChange={onLayoutChange} />
-      </div>
-      {(canEdit || canCopy) && selectedIds.length > 0 && (
+  const bulkBar = (canEdit || canCopy) && selectedIds.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent-soft/40 px-3 py-2">
           <span className="text-[11.5px] font-semibold text-ink">
             Выбрано: {selectedIds.length}
@@ -2488,7 +2374,189 @@ export function MovieTable({
             Снять выбор
           </button>
         </div>
-      )}
+      );
+
+  if (settings.layout === "list") {
+    return (
+      <div>
+        {bulkBar}
+        <div className="mb-2 flex items-center justify-end">
+          <ViewToggle layout={settings.layout} onChange={onLayoutChange} />
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-soft">
+          <div className="divide-y divide-line/70">
+            {shownMovies.map((movie) => (
+              <MovieListRow
+                key={movie.id}
+                movie={movie}
+                editable={canEditMovie(movie)}
+                types={types}
+                statuses={statuses}
+                onOpen={onOpenMovie}
+                onEdit={onEditMovie}
+                onDelete={onDeleteMovie}
+                onZoomPoster={setZoomPoster}
+                selectable={selectableSet.has(movie.id)}
+                selected={selected.has(movie.id)}
+                onToggleSelect={() => toggleOne(movie.id)}
+              />
+            ))}
+          </div>
+
+          {hiddenCount > 0 && (
+            <div
+              ref={sentinelRef}
+              className="flex flex-col items-center gap-1.5 border-t border-line bg-surface px-4 py-3"
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setRenderLimit((current) =>
+                    Math.min(current + RENDER_CHUNK, movies.length),
+                  )
+                }
+              >
+                Показать ещё {Math.min(RENDER_CHUNK, hiddenCount)}
+              </Button>
+              <span className="text-[10px] text-faint">
+                Показано {shownMovies.length} из {movies.length} — остальные
+                подгрузятся при прокрутке
+              </span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-2/40 px-4 py-2.5 text-[10.5px] text-muted">
+            <div className="flex items-center gap-2.5">
+              <span>
+                {movies.length}{" "}
+                {plural(movies.length, "тайтл", "тайтла", "тайтлов")}
+              </span>
+              <span className="text-line-strong">·</span>
+              <span>{totals.hours} просмотра</span>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-faint">
+              <MousePointer2 className="h-3 w-3" />
+              Клик по строке открывает тайтл
+            </span>
+          </div>
+        </div>
+
+        <PosterLightbox
+          open={Boolean(zoomPoster)}
+          movie={zoomPoster}
+          onClose={() => setZoomPoster(null)}
+        />
+      </div>
+    );
+  }
+
+  if (settings.layout === "grid") {
+    return (
+      <div>
+        {bulkBar}
+        <div className="mb-2 flex items-center justify-end">
+          <ViewToggle layout={settings.layout} onChange={onLayoutChange} />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+          {shownMovies.map((movie) => (
+            <MovieCard
+              key={movie.id}
+              movie={movie}
+              editable={canEditMovie(movie)}
+              types={types}
+              statuses={statuses}
+              listById={listById}
+              onOpen={onOpenMovie}
+              onEdit={onEditMovie}
+              onDelete={onDeleteMovie}
+              onUpdate={onUpdateMovie}
+              onZoomPoster={setZoomPoster}
+              selectable={selectableSet.has(movie.id)}
+              selected={selected.has(movie.id)}
+              onToggleSelect={() => toggleOne(movie.id)}
+            />
+          ))}
+        </div>
+
+        {hiddenCount > 0 && (
+          <div
+            ref={sentinelRef}
+            className="mt-2 flex flex-col items-center gap-1.5 rounded-xl border border-dashed border-line bg-surface px-4 py-3"
+          >
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setRenderLimit((current) =>
+                  Math.min(current + RENDER_CHUNK, movies.length),
+                )
+              }
+            >
+              Показать ещё {Math.min(RENDER_CHUNK, hiddenCount)}
+            </Button>
+            <span className="text-[10px] text-faint">
+              Показано {shownMovies.length} из {movies.length} — остальные
+              подгрузятся при прокрутке
+            </span>
+          </div>
+        )}
+
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[10.5px] text-muted">
+          <div className="flex items-center gap-2.5">
+            <span>
+              {movies.length}{" "}
+              {plural(movies.length, "тайтл", "тайтла", "тайтлов")}
+            </span>
+            <span className="text-line-strong">·</span>
+            <span>{totals.hours} просмотра</span>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-faint">
+            <MousePointer2 className="h-3 w-3" />
+            Клик по карточке открывает тайтл
+          </span>
+        </div>
+
+        <PosterLightbox
+          open={Boolean(zoomPoster)}
+          movie={zoomPoster}
+          onClose={() => setZoomPoster(null)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center justify-end gap-1.5">
+        <span className="mr-0.5 hidden text-[10px] font-semibold uppercase tracking-wider text-faint sm:inline">
+          Столбцы
+        </span>
+        <IconButton
+          label="Прокрутить таблицу влево"
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            tableScrollRef.current?.scrollBy({ left: -420, behavior: "smooth" })
+          }
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+        </IconButton>
+        <IconButton
+          label="Прокрутить таблицу вправо"
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            tableScrollRef.current?.scrollBy({ left: 420, behavior: "smooth" })
+          }
+        >
+          <ChevronRight className="h-3.5 w-3.5" />
+        </IconButton>
+        <ViewToggle layout={settings.layout} onChange={onLayoutChange} />
+      </div>
+{bulkBar}
       <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-soft">
         <div className="overflow-x-auto" ref={tableScrollRef}>
           <table
