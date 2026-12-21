@@ -87,11 +87,19 @@ export function filterMovies(movies: Movie[], filters: Filters) {
     ) {
       return false;
     }
-    if (
-      filters.genres.length > 0 &&
-      !filters.genres.some((genre) => movie.genres.includes(genre))
-    ) {
-      return false;
+    if (filters.genres.length > 0) {
+      // Жанры в базе бывают и «драма», и «Драма» — регистр не должен
+      // влиять ни на варианты, ни на отбор.
+      const movieGenres = new Set(
+        movie.genres.map((genre) => genre.trim().toLocaleLowerCase("ru")),
+      );
+      if (
+        !filters.genres.some((genre) =>
+          movieGenres.has(genre.trim().toLocaleLowerCase("ru")),
+        )
+      ) {
+        return false;
+      }
     }
     if (filters.tags.length > 0) {
       const tags = (movie.tags ?? []).map((tag) => tag.toLowerCase());

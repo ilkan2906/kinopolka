@@ -24,6 +24,7 @@ import type {
   TypeDef,
   WatchStatus,
 } from "@/lib/types";
+import { GENRES } from "@/lib/constants";
 import { isWatchedStatus, statusesForOwner } from "@/lib/statuses";
 import {
   cn,
@@ -216,24 +217,38 @@ export function StatsView({
       {} as Record<WatchStatus, number>,
     );
 
-    const genreCounts = new Map<string, number>();
-    const countryCounts = new Map<string, number>();
+    // «Драма» и «драма» — один жанр: без этого один и тот же жанр делил
+    // попадания на две строки графика.
+    const genreCounts = new Map<string, { label: string; count: number }>();
+    const countryCounts = new Map<string, { label: string; count: number }>();
+    const genreCanon = new Map(
+      GENRES.map((genre) => [genre.toLocaleLowerCase("ru"), genre]),
+    );
+    const bump = (
+      bag: Map<string, { label: string; count: number }>,
+      raw: string,
+      canonical?: Map<string, string>,
+    ) => {
+      const value = raw.trim();
+      if (!value) return;
+      const key = value.toLocaleLowerCase("ru");
+      const current = bag.get(key);
+      if (current) current.count += 1;
+      else bag.set(key, { label: canonical?.get(key) ?? value, count: 1 });
+    };
     for (const movie of movies) {
-      movie.genres.forEach((genre) =>
-        genreCounts.set(genre, (genreCounts.get(genre) ?? 0) + 1),
-      );
+      movie.genres.forEach((genre) => bump(genreCounts, genre, genreCanon));
       movie.country
         .split(",")
-        .map((part) => part.trim())
-        .filter(Boolean)
-        .forEach((country) =>
-          countryCounts.set(country, (countryCounts.get(country) ?? 0) + 1),
-        );
+        .forEach((country) => bump(countryCounts, country));
     }
-    const genres = [...genreCounts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 8);
-    const countries = [...countryCounts.entries()].sort((a, b) => b[1] - a[1]);
+    const genres = [...genreCounts.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8)
+      .map((entry) => [entry.label, entry.count] as const);
+    const countries = [...countryCounts.values()]
+      .sort((a, b) => b.count - a.count)
+      .map((entry) => [entry.label, entry.count] as const);
 
     const ratings = Array.from({ length: 10 }, (_, index) => ({
       value: index + 1,

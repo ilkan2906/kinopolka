@@ -104,38 +104,72 @@ export function FilterBar({
     directorOptions,
     actorOptions,
   } = useMemo(() => {
-    const genres = new Set<string>();
-    const countries = new Set<string>();
-    const companies = new Set<string>();
-    const collections = new Set<string>();
-    const directors = new Set<string>();
-    const actors = new Set<string>();
+    // Собираем варианты без учёта регистра и пробелов: «драма» и «Драма» —
+    // один жанр. Показываем один вариант: для жанров — из справочника
+    // GENRES, для остального — самый частый.
+    type OptionBag = Map<string, Map<string, number>>;
+    const add = (bag: OptionBag, raw: string) => {
+      const value = raw.trim();
+      if (!value) return;
+      const key = value.toLocaleLowerCase("ru");
+      const forms = bag.get(key) ?? new Map<string, number>();
+      forms.set(value, (forms.get(value) ?? 0) + 1);
+      bag.set(key, forms);
+    };
+    const finish = (bag: OptionBag, preferred?: readonly string[]) => {
+      const canon = new Map(
+        (preferred ?? []).map((item) => [item.toLocaleLowerCase("ru"), item]),
+      );
+      const values: string[] = [];
+      for (const [key, forms] of bag) {
+        const known = canon.get(key);
+        if (known) {
+          values.push(known);
+          continue;
+        }
+        let best = "";
+        let bestCount = -1;
+        for (const [form, count] of forms) {
+          if (
+            count > bestCount ||
+            (count === bestCount && form.localeCompare(best, "ru") < 0)
+          ) {
+            best = form;
+            bestCount = count;
+          }
+        }
+        values.push(best);
+      }
+      return values.filter(Boolean).sort((a, b) => a.localeCompare(b, "ru"));
+    };
+
+    const genreBag: OptionBag = new Map();
+    const countryBag: OptionBag = new Map();
+    const companyBag: OptionBag = new Map();
+    const collectionBag: OptionBag = new Map();
+    const directorBag: OptionBag = new Map();
+    const actorBag: OptionBag = new Map();
+    for (const genre of GENRES) add(genreBag, genre);
+
     for (const movie of movies) {
-      movie.genres.forEach((genre) => genres.add(genre));
+      movie.genres.forEach((genre) => add(genreBag, genre));
       movie.country
         .split(",")
-        .map((part) => part.trim())
-        .filter(Boolean)
-        .forEach((country) => countries.add(country));
-      (movie.companies ?? []).forEach((company) => companies.add(company));
-      if (movie.collection.trim()) collections.add(movie.collection.trim());
-      movie.directors.forEach((name) => directors.add(name));
-      movie.actors.forEach((name) => actors.add(name));
-      (movie.cast ?? []).forEach((person) => actors.add(person.name));
+        .forEach((country) => add(countryBag, country));
+      (movie.companies ?? []).forEach((company) => add(companyBag, company));
+      if (movie.collection.trim()) add(collectionBag, movie.collection);
+      movie.directors.forEach((name) => add(directorBag, name));
+      movie.actors.forEach((name) => add(actorBag, name));
+      (movie.cast ?? []).forEach((person) => add(actorBag, person.name));
     }
-    const sortRu = (values: Set<string>) =>
-      [...values]
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, "ru"));
+
     return {
-      genreOptions: [...new Set([...GENRES, ...genres])].sort((a, b) =>
-        a.localeCompare(b, "ru"),
-      ),
-      countryOptions: sortRu(countries),
-      companyOptions: sortRu(companies),
-      collectionOptions: sortRu(collections),
-      directorOptions: sortRu(directors),
-      actorOptions: sortRu(actors),
+      genreOptions: finish(genreBag, GENRES),
+      countryOptions: finish(countryBag),
+      companyOptions: finish(companyBag),
+      collectionOptions: finish(collectionBag),
+      directorOptions: finish(directorBag),
+      actorOptions: finish(actorBag),
     };
   }, [movies]);
 
