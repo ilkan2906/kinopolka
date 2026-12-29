@@ -58,6 +58,7 @@ import {
 import { RatingValue, StatusPill, TypeChip } from "./badges";
 import { CastLightbox } from "./cast-lightbox";
 import { HistoryPanel } from "./history-panel";
+import { RutubePlayer } from "./rutube-player";
 import { Poster } from "./poster";
 import { PosterLightbox } from "./poster-lightbox";
 import { WatchModal } from "./watch-modal";
@@ -361,6 +362,15 @@ function DrawerBody({
           </div>
         </div>
       )}
+
+      <RutubePlayer
+        movieId={movie.id}
+        rutubeId={movie.rutubeId}
+        title={movie.title}
+        year={movie.year}
+        editable={editable}
+        onSave={(patch) => onUpdate(patch)}
+      />
 
       {trailerEmbedUrl(movie.trailerKey) ? (
         <section className="rounded-xl border border-line bg-surface-2/50 p-3.5">

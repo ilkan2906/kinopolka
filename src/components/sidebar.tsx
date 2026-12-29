@@ -323,6 +323,12 @@ export function Sidebar({
               onClick={() => onOpenRecommendations?.()}
             />
             <NavItem
+              icon={<UsersRound className="h-[15px] w-[15px]" />}
+              label="Смотреть вместе"
+              active={view === "party"}
+              onClick={() => onSelectView("party")}
+            />
+            <NavItem
               icon={<History className="h-[15px] w-[15px]" />}
               label="Лента активности"
               active={view === "activity"}

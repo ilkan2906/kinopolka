@@ -325,6 +325,7 @@ export function emptyMovieDraft(
     collection: "",
     collectionTmdbId: null,
     trailerKey: null,
+    rutubeId: null,
     listOnly: false,
     listIds: [],
     ...overrides,

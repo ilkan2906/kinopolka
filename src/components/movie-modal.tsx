@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Film,
   Layers3,
+  Link2,
   ListPlus,
   Loader2,
   Play,
@@ -27,6 +28,7 @@ import {
   type TmdbFilterState,
 } from "@/lib/tmdb-filters";
 import { TmdbFilters } from "./tmdb-filters";
+import { parseRutubeId } from "@/lib/rutube";
 import {
   DEFAULT_TYPES,
   GENRES,
@@ -126,6 +128,7 @@ function draftFromMovie(
       collection: movie.collection,
       collectionTmdbId: movie.collectionTmdbId ?? null,
       trailerKey: movie.trailerKey ?? null,
+    rutubeId: movie.rutubeId ?? null,
       listOnly: movie.listOnly ?? false,
       listIds: [...movie.listIds],
     };
@@ -164,6 +167,7 @@ function draftFromMovie(
     collection: "",
     collectionTmdbId: null,
     trailerKey: null,
+    rutubeId: null,
     listOnly: false,
     listIds: [],
   };
@@ -773,6 +777,7 @@ export function MovieModal({
         description: draft.description.trim(),
         posterUrl: draft.posterUrl.trim(),
         trailerKey: parseTrailerKey(draft.trailerKey),
+        rutubeId: parseRutubeId(draft.rutubeId),
         comment: draft.comment.trim(),
         collection: draft.collection.trim(),
         durationMin: episodic ? null : draft.durationMin,
@@ -1544,6 +1549,27 @@ export function MovieModal({
                 {trailerError}
               </p>
             )}
+          </div>
+
+          <div className="mt-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="label">Rutube</span>
+            </div>
+            <div className="mt-1 flex items-center gap-1.5">
+              <Link2 className="h-3.5 w-3.5 shrink-0 text-accent" />
+              <input
+                value={draft.rutubeId ?? ""}
+                onChange={(event) =>
+                  patch({ rutubeId: parseRutubeId(event.target.value) ?? event.target.value })
+                }
+                placeholder="Ссылка rutube.ru/video/… или id"
+                className="field"
+              />
+            </div>
+            <p className="mt-1 text-[9.5px] leading-relaxed text-faint">
+              Ролик для просмотра прямо в карточке. Проще всего найти его
+              кнопкой «Найти в Rutube» в самой карточке тайтла.
+            </p>
           </div>
         </section>
 

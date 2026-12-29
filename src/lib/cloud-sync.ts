@@ -66,6 +66,7 @@ export interface MovieRow {
   collection: string | null;
   collection_tmdb_id?: number | null;
   trailer_key?: string | null;
+  rutube_id?: string | null;
   list_only?: boolean | null;
   list_ids: string[] | null;
   created_at: string;
@@ -148,6 +149,7 @@ export function mapMovie(row: MovieRow): Movie {
     collection: row.collection ?? "",
     collectionTmdbId: row.collection_tmdb_id ?? null,
     trailerKey: row.trailer_key ?? null,
+    rutubeId: row.rutube_id ?? null,
     listOnly: row.list_only ?? false,
     listIds: row.list_ids ?? [],
     createdBy: row.owner_id,

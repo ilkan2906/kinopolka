@@ -271,6 +271,7 @@ function movieDraftToRow(
     collection: draft.collection,
     collection_tmdb_id: draft.collectionTmdbId ?? null,
     trailer_key: draft.trailerKey ?? null,
+    rutube_id: draft.rutubeId ?? null,
     list_only: draft.listOnly ?? false,
     list_ids: draft.listIds,
     updated_at: new Date().toISOString(),
@@ -312,6 +313,7 @@ const PATCH_COLUMNS: Record<string, string> = {
   collection: "collection",
   collectionTmdbId: "collection_tmdb_id",
   trailerKey: "trailer_key",
+  rutubeId: "rutube_id",
   listOnly: "list_only",
   listIds: "list_ids",
 };
@@ -375,6 +377,7 @@ function draftToMovie(
     collection: draft.collection,
     collectionTmdbId: draft.collectionTmdbId ?? null,
     trailerKey: draft.trailerKey ?? null,
+    rutubeId: draft.rutubeId ?? null,
     listOnly: draft.listOnly ?? false,
     listIds: draft.listIds,
     createdBy: ownerId,
