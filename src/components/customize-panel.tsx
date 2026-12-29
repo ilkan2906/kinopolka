@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   HardDrive,
   KeyRound,
+  QrCode,
   Loader2,
   Moon,
   Palette,
@@ -142,6 +143,7 @@ export function CustomizePanel({
   onImport,
   onOpenExcel,
   onOpenAnimeImport,
+  onShowLoginCode,
   onRequestResetDemo,
   onResetColumnWidths,
   dbUsage,
@@ -171,6 +173,8 @@ export function CustomizePanel({
   onImport: (file: File) => void;
   onOpenExcel: () => void;
   onOpenAnimeImport: () => void;
+  /** Открыть окно с QR-кодом для входа. */
+  onShowLoginCode?: () => void;
   onRequestResetDemo: () => void;
   onResetColumnWidths?: () => void;
   dbUsage?: DbUsage | null;
@@ -740,12 +744,21 @@ export function CustomizePanel({
                   >
                     <RefreshCw
                       className={
-                        loginCodeBusy
-                          ? "h-3 w-3 animate-spin"
-                          : "h-3 w-3"
+                        loginCodeBusy ? "h-3 w-3 animate-spin" : "h-3 w-3"
                       }
                     />
                     Новый код
+                  </button>
+                )}
+                {loginCode && onShowLoginCode && (
+                  <button
+                    type="button"
+                    onClick={onShowLoginCode}
+                    className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1.5 text-[10px] font-semibold text-muted transition hover:border-accent/40 hover:text-ink"
+                    title="Показать QR-код для входа с телефона"
+                  >
+                    <QrCode className="h-3 w-3 text-accent" />
+                    QR-код
                   </button>
                 )}
               </div>
@@ -753,6 +766,10 @@ export function CustomizePanel({
                 Старый код после создания нового перестаёт работать.
               </p>
             </div>
+            <p className="mt-1.5 text-[9px] leading-relaxed text-faint">
+              «QR-код» открывает окно с картинкой: наведите камеру телефона —
+              сайт войдёт сам.
+            </p>
           </section>
         )}
 

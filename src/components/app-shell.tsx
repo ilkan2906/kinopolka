@@ -3071,6 +3071,7 @@ function AppShellContent({ store }: { store: AppStore }) {
           setCustomizeOpen(false);
           setAnimeOpen(true);
         }}
+        onShowLoginCode={() => setCodeModalOpen(true)}
         onRequestResetDemo={() => setConfirm({ kind: "reset" })}
         onResetColumnWidths={() => {
           settingsApi.resetColumnWidths();
