@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ExternalLink,
   Loader2,
+  Maximize2,
   Play,
   RefreshCw,
   Search,
@@ -45,6 +46,7 @@ export function WatchPlayer({
   year,
   editable,
   onSave,
+  onOpenTheater,
   className,
 }: {
   movieId: string;
@@ -53,24 +55,47 @@ export function WatchPlayer({
   year?: number;
   editable: boolean;
   onSave: (patch: { watchUrl: string | null }) => void;
+  /** Открыть большое окно просмотра (театр). Без него всё работает прямо в карточке. */
+  onOpenTheater?: (options?: {
+    wpartyUrl?: string;
+    autoplayTab?: "player" | "wparty";
+  }) => void;
   className?: string;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [autoMiss, setAutoMiss] = useState(false);
   // iframe wparty.net — совместный просмотр в стороннем сервисе.
   const [party, setParty] = useState<{ url: string } | null>(null);
+  const [partyHint, setPartyHint] = useState("");
   const [partyBusy, setPartyBusy] = useState(false);
   const [partyError, setPartyError] = useState("");
   const openParty = async () => {
     setPartyError("");
+    setPartyHint("");
     setPartyBusy(true);
     try {
-      const response = await fetch("/api/wparty", { method: "POST" });
-      const data = (await response.json()) as { url?: string; error?: string };
+      // Название и год уходят на сервер: wparty сам найдёт тайтл в своём
+      // поиске и откроет комнату сразу с ним (параметр ?kp=).
+      const response = await fetch("/api/wparty", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title, year: year || null }),
+      });
+      const data = (await response.json()) as {
+        url?: string;
+        error?: string;
+        matched?: boolean;
+      };
       if (!response.ok || !data.url) {
         throw new Error(data.error ?? "wparty недоступен");
       }
+      if (onOpenTheater) {
+        // Владелец карточки сам решит, как открыть wparty (у нас — большое окно).
+        onOpenTheater({ wpartyUrl: data.url, autoplayTab: "wparty" });
+        return;
+      }
       setParty({ url: data.url });
+      setPartyHint(data.matched ? "" : "wparty не нашёл это название — выберите вручную");
     } catch (cause) {
       setPartyError(
         cause instanceof Error ? cause.message : "Не удалось открыть wparty",
@@ -153,11 +178,12 @@ export function WatchPlayer({
   // Автопоиск при открытии карточки, если ссылки ещё нет. Один раз на тайтл.
   useEffect(() => {
     if (watchUrl) return;
+    if (title.trim().length < 2) return;
     if (autoTried.current === movieId) return;
     autoTried.current = movieId;
     void runSearch(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [movieId, watchUrl]);
+  }, [movieId, watchUrl, title]);
 
   const saveLink = () => {
     const parsed = parseWatchSource(link);
@@ -242,6 +268,23 @@ export function WatchPlayer({
               className="rounded-md border border-accent/40 bg-accent-soft px-2 py-1 text-[10px] font-semibold text-accent transition hover:bg-accent hover:text-accent-ink"
             >
               Запомнить
+            </button>
+          )}
+          {onOpenTheater && (effectiveSource || party) && (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenTheater(
+                  party
+                    ? { wpartyUrl: party.url, autoplayTab: "wparty" }
+                    : undefined,
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent-soft px-2 py-1 text-[10px] font-semibold text-accent transition hover:bg-accent hover:text-accent-ink"
+              title="Открыть большое окно просмотра"
+            >
+              <Maximize2 className="h-3 w-3" />
+              Во всё окно
             </button>
           )}
           {editable && (
@@ -374,6 +417,9 @@ export function WatchPlayer({
               className="h-full w-full"
             />
           </div>
+          {partyHint && (
+            <p className="text-[9.5px] text-negative">{partyHint}</p>
+          )}
           <p className="text-[9px] leading-relaxed text-faint">
             Комната создана на wparty.net (сторонний сервис, свои условия
             использования). Видео идёт через wparty, а не через наш сайт.

@@ -125,6 +125,7 @@ function DrawerBody({
   onUpdate,
   onRevert,
   onToggleList,
+  onOpenTheater,
 }: {
   movie: Movie;
   lists: ListDef[];
@@ -137,6 +138,10 @@ function DrawerBody({
   onUpdate: (patch: Partial<Movie>) => void;
   onRevert: (entryId: string) => void;
   onToggleList: (listId: string) => void;
+  onOpenTheater?: (options?: {
+    wpartyUrl?: string;
+    autoplayTab?: "player" | "wparty";
+  }) => void;
 }) {
   const [comment, setComment] = useState(movie.comment);
   const [savedComment, setSavedComment] = useState(movie.comment);
@@ -370,6 +375,7 @@ function DrawerBody({
         year={movie.year}
         editable={editable}
         onSave={(patch) => onUpdate(patch)}
+        onOpenTheater={onOpenTheater}
       />
 
       {trailerEmbedUrl(movie.trailerKey) ? (
@@ -828,6 +834,7 @@ export function MovieDrawer({
   onUpdate,
   onRevert,
   onToggleList,
+  onOpenTheater,
 }: {
   movie: Movie | null;
   lists: ListDef[];
@@ -845,6 +852,10 @@ export function MovieDrawer({
   onUpdate: (id: string, patch: Partial<Movie>) => void;
   onRevert: (entryId: string) => void;
   onToggleList: (movieId: string, listId: string) => void;
+  onOpenTheater?: (options?: {
+    wpartyUrl?: string;
+    autoplayTab?: "player" | "wparty";
+  }) => void;
 }) {
   if (!movie) return null;
   return (
@@ -912,6 +923,7 @@ export function MovieDrawer({
         onUpdate={(patch) => onUpdate(movie.id, patch)}
         onRevert={onRevert}
         onToggleList={(listId) => onToggleList(movie.id, listId)}
+        onOpenTheater={onOpenTheater}
       />
     </Drawer>
   );

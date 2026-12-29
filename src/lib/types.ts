@@ -26,6 +26,7 @@ export type ViewMode =
   | "guide"
   | "notes"
   | "overlaps"
+  | "continue"
   | "recommendations";
 
 export type ThemeMode = "dark" | "light";
@@ -164,6 +165,11 @@ export interface Movie {
   trailerKey?: string | null;
   // Ссылка на видео для просмотра в карточке: Rutube, YouTube, VK и т.п.
   watchUrl?: string | null;
+  // Где досмотрели на сайте: сезон, серия, минута и когда (ISO).
+  watchSeason?: number | null;
+  watchEpisode?: number | null;
+  watchMinute?: number | null;
+  watchedAt?: string | null;
   // Тайтл добавлен в чужой совместный список и не должен попадать в личный
   // лист того, кто его добавил.
   listOnly?: boolean;
@@ -209,6 +215,10 @@ export interface MovieDraft {
   collectionTmdbId?: number | null;
   trailerKey?: string | null;
   watchUrl?: string | null;
+  watchSeason?: number | null;
+  watchEpisode?: number | null;
+  watchMinute?: number | null;
+  watchedAt?: string | null;
   listOnly?: boolean;
   listIds: string[];
 }

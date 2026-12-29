@@ -67,6 +67,10 @@ export interface MovieRow {
   collection_tmdb_id?: number | null;
   trailer_key?: string | null;
   watch_url?: string | null;
+  watch_season?: number | null;
+  watch_episode?: number | null;
+  watch_minute?: number | null;
+  watched_at?: string | null;
   list_only?: boolean | null;
   list_ids: string[] | null;
   created_at: string;
@@ -150,6 +154,10 @@ export function mapMovie(row: MovieRow): Movie {
     collectionTmdbId: row.collection_tmdb_id ?? null,
     trailerKey: row.trailer_key ?? null,
     watchUrl: row.watch_url ?? null,
+    watchSeason: row.watch_season ?? null,
+    watchEpisode: row.watch_episode ?? null,
+    watchMinute: row.watch_minute ?? null,
+    watchedAt: row.watched_at ?? null,
     listOnly: row.list_only ?? false,
     listIds: row.list_ids ?? [],
     createdBy: row.owner_id,

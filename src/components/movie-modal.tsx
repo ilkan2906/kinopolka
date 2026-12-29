@@ -29,6 +29,7 @@ import {
 } from "@/lib/tmdb-filters";
 import { TmdbFilters } from "./tmdb-filters";
 import { normalizeWatchUrl } from "@/lib/watch-source";
+import { WatchPlayer } from "./watch-player";
 import {
   DEFAULT_TYPES,
   GENRES,
@@ -128,7 +129,11 @@ function draftFromMovie(
       collection: movie.collection,
       collectionTmdbId: movie.collectionTmdbId ?? null,
       trailerKey: movie.trailerKey ?? null,
-    watchUrl: movie.watchUrl ?? null,
+      watchUrl: movie.watchUrl ?? null,
+      watchSeason: movie.watchSeason ?? null,
+      watchEpisode: movie.watchEpisode ?? null,
+      watchMinute: movie.watchMinute ?? null,
+      watchedAt: movie.watchedAt ?? null,
       listOnly: movie.listOnly ?? false,
       listIds: [...movie.listIds],
     };
@@ -168,6 +173,10 @@ function draftFromMovie(
     collectionTmdbId: null,
     trailerKey: null,
     watchUrl: null,
+    watchSeason: null,
+    watchEpisode: null,
+    watchMinute: null,
+    watchedAt: null,
     listOnly: false,
     listIds: [],
   };
@@ -217,6 +226,8 @@ export function MovieModal({
   onCreateType,
   onDeleteType,
   onDelete,
+  onQuickSave,
+  onOpenTheater,
 }: {
   open: boolean;
   mode: MovieFormMode;
@@ -236,6 +247,13 @@ export function MovieModal({
   onCreateType: (label: string, episodic: boolean) => string | null;
   onDeleteType?: (id: string) => boolean;
   onDelete?: () => void;
+  /** Сохранить одно поле сразу, без нажатия «Сохранить» (плеер, ссылка). */
+  onQuickSave?: (patch: Partial<Movie>) => void;
+  /** Открыть большое окно просмотра. */
+  onOpenTheater?: (options?: {
+    wpartyUrl?: string | null;
+    autoplayTab?: "player" | "wparty";
+  }) => void;
 }) {
   const typeOptions = useMemo(
     () =>
@@ -1572,6 +1590,22 @@ export function MovieModal({
               файл — встроенным видеоплеером, остальное — как iframe (если сайт
               разрешает встраивание).
             </p>
+            {mode === "edit" && movie && onQuickSave && (
+              <div className="mt-3">
+                <WatchPlayer
+                  movieId={movie.id}
+                  watchUrl={draft.watchUrl ?? null}
+                  title={draft.title || movie.title}
+                  year={draft.year}
+                  editable
+                  onSave={(next) => {
+                    patch({ watchUrl: next.watchUrl });
+                    onQuickSave({ watchUrl: normalizeWatchUrl(next.watchUrl) });
+                  }}
+                  onOpenTheater={onOpenTheater}
+                />
+              </div>
+            )}
           </div>
         </section>
 

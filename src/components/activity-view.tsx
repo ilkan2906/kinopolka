@@ -34,6 +34,11 @@ const HIDDEN_FIELDS = new Set([
   "listIds",
   "listOnly",
   "tags",
+  // Служебные отметки просмотра на сайте — не события для ленты.
+  "watchSeason",
+  "watchEpisode",
+  "watchMinute",
+  "watchedAt",
 ]);
 
 const FILTERS: { id: FeedFilter; label: string; fields: string[] }[] = [

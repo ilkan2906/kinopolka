@@ -139,6 +139,14 @@ const OverlapsView = dynamic(
   () => import("./overlaps-view").then((mod) => mod.OverlapsView),
   { ssr: false, loading: () => <SectionFallback /> },
 );
+const ContinueView = dynamic(
+  () => import("./continue-view").then((mod) => mod.ContinueView),
+  { ssr: false, loading: () => <SectionFallback /> },
+);
+const WatchTheater = dynamic(
+  () => import("./watch-theater").then((mod) => mod.WatchTheater),
+  { ssr: false, loading: () => <SectionFallback /> },
+);
 const CatalogView = dynamic(
   () => import("./catalog-view").then((mod) => mod.CatalogView),
   { ssr: false, loading: () => <SectionFallback /> },
@@ -331,6 +339,12 @@ function AppShellContent({ store }: { store: AppStore }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [formState, setFormState] = useState<FormState>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
+  // Большое окно просмотра: тайтл и (если открыт) адрес комнаты wparty.
+  const [theater, setTheater] = useState<{
+    movieId: string;
+    wpartyUrl?: string | null;
+    autoplayTab?: "player" | "wparty";
+  } | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [shareOwnerId, setShareOwnerId] = useState<string | null>(null);
   const [shareListId, setShareListId] = useState<string | null>(null);
@@ -749,6 +763,7 @@ function AppShellContent({ store }: { store: AppStore }) {
     currentUser.role !== "reader" &&
     view !== "guide" &&
     view !== "activity" &&
+    view !== "continue" &&
     (view !== "table" || canAddToActive);
 
   // Полная картина совпадений: используется и окном, и отдельной вкладкой.
@@ -942,6 +957,13 @@ function AppShellContent({ store }: { store: AppStore }) {
         title: "Совпадения",
         description:
           "Тайтлы, которые есть и у вас, и в доступных чужих листах. Видно, у кого и с каким статусом — можно сравнить вкусы и найти, что посмотреть вместе.",
+      };
+    }
+    if (view === "continue") {
+      return {
+        title: "Продолжить просмотр",
+        description:
+          "Тайтлы, которые вы смотрите прямо на сайте: сезон, серия и минута, на которой остановились. Нажмите «Продолжить», чтобы открыть плеер с того же места.",
       };
     }
     if (view === "guide") {
@@ -2441,7 +2463,9 @@ function AppShellContent({ store }: { store: AppStore }) {
                                   ? "Заметки"
                                   : view === "overlaps"
                                     ? "Совпадения"
-                                    : "Списки и коллекции"}
+                                    : view === "continue"
+                                      ? "Продолжить"
+                                      : "Списки и коллекции"}
                 </span>
                 <span className="text-line-strong">·</span>
                 <span className="normal-case tracking-normal">
@@ -2504,6 +2528,7 @@ function AppShellContent({ store }: { store: AppStore }) {
                 view !== "guide" &&
                 view !== "activity" &&
                 view !== "notes" &&
+                view !== "continue" &&
                 view !== "catalog" &&
                 view !== "recommendations" && (
                   <Button variant="secondary" size="sm" onClick={openOverlaps}>
@@ -2536,6 +2561,7 @@ function AppShellContent({ store }: { store: AppStore }) {
                 )
               ) : view === "activity" ||
                 view === "guide" ||
+                view === "continue" ||
                 view === "catalog" ||
                 view === "recommendations" ? null : (
                 <Button variant="outline" size="sm" onClick={openSheetShare}>
@@ -2797,6 +2823,27 @@ function AppShellContent({ store }: { store: AppStore }) {
             {view === "overlaps" && (
               <OverlapsView groups={allOverlaps} types={allTypes} />
             )}
+
+            {view === "continue" && (
+              <ContinueView
+                movies={ownMovies}
+                statuses={ownStatuses}
+                editable={(movie) => canEditMovie(state, currentUser, movie)}
+                onOpenMovie={openMovie}
+                onPlay={(movie) => {
+                  setDetailId(null);
+                  setTheater({ movieId: movie.id, autoplayTab: "player" });
+                }}
+                onStopTracking={(movie) =>
+                  store.updateMovie(movie.id, {
+                    watchSeason: null,
+                    watchEpisode: null,
+                    watchMinute: null,
+                    watchedAt: null,
+                  })
+                }
+              />
+            )}
           </div>
 
           <footer className="mt-8 flex flex-col items-start justify-between gap-2 border-t border-line pt-4 text-[9.5px] text-faint sm:flex-row sm:items-center">
@@ -2866,9 +2913,41 @@ function AppShellContent({ store }: { store: AppStore }) {
                 }
               : undefined
           }
-          onUpdate={(id, patch) => store.updateMovie(id, patch)}
+          onOpenTheater={(options) => {
+          setDetailId(null);
+          setTheater({
+            movieId: detailMovie.id,
+            wpartyUrl: options?.wpartyUrl ?? null,
+            autoplayTab: options?.wpartyUrl ? "wparty" : "player",
+          });
+        }}
+        onUpdate={(id, patch) => store.updateMovie(id, patch)}
           onRevert={handleRevert}
           onToggleList={handleToggleMovieList}
+        />
+      )}
+
+      {theater && (
+        <WatchTheater
+          target={{
+            movie: state.movies.find((item) => item.id === theater.movieId) ?? null!,
+            wpartyUrl: theater.wpartyUrl ?? null,
+            autoplayTab: theater.autoplayTab,
+          }}
+          statuses={ownStatuses}
+          editable={Boolean(
+            state.movies.find((item) => item.id === theater.movieId) &&
+              canEditMovie(
+                state,
+                currentUser,
+                state.movies.find((item) => item.id === theater.movieId)!,
+              ),
+          )}
+          onClose={() => setTheater(null)}
+          onUpdate={(id, patch) => store.updateMovie(id, patch)}
+          onProgress={(id, patch) =>
+            store.updateMovie(id, patch, { history: false })
+          }
         />
       )}
 
@@ -2908,6 +2987,23 @@ function AppShellContent({ store }: { store: AppStore }) {
           onSubmit={handleSubmitMovie}
           onCreateType={store.addCustomType}
           onDeleteType={store.deleteCustomType}
+          onQuickSave={
+            formState.mode === "edit" && formState.movie
+              ? (patch) => store.updateMovie(formState.movie!.id, patch)
+              : undefined
+          }
+          onOpenTheater={
+            formState.mode === "edit" && formState.movie
+              ? (options) => {
+                  setFormState(null);
+                  setTheater({
+                    movieId: formState.movie!.id,
+                    wpartyUrl: options?.wpartyUrl ?? null,
+                    autoplayTab: options?.autoplayTab ?? "player",
+                  });
+                }
+              : undefined
+          }
           onDelete={
             formState.mode === "edit" && formState.movie
               ? () => {

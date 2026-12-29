@@ -14,6 +14,7 @@ import {
   LockKeyhole,
   LogOut,
   NotebookPen,
+  Play,
   Settings2,
   Share2,
   ShieldCheck,
@@ -321,6 +322,12 @@ export function Sidebar({
               count={recommendationCount > 0 ? recommendationCount : undefined}
               active={false}
               onClick={() => onOpenRecommendations?.()}
+            />
+            <NavItem
+              icon={<Play className="h-[15px] w-[15px]" />}
+              label="Продолжить просмотр"
+              active={view === "continue"}
+              onClick={() => onSelectView("continue")}
             />
             <NavItem
               icon={<History className="h-[15px] w-[15px]" />}
