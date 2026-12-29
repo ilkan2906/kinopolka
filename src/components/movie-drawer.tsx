@@ -58,7 +58,7 @@ import {
 import { RatingValue, StatusPill, TypeChip } from "./badges";
 import { CastLightbox } from "./cast-lightbox";
 import { HistoryPanel } from "./history-panel";
-import { RutubePlayer } from "./rutube-player";
+import { WatchPlayer } from "./watch-player";
 import { Poster } from "./poster";
 import { PosterLightbox } from "./poster-lightbox";
 import { WatchModal } from "./watch-modal";
@@ -363,9 +363,9 @@ function DrawerBody({
         </div>
       )}
 
-      <RutubePlayer
+      <WatchPlayer
         movieId={movie.id}
-        rutubeId={movie.rutubeId}
+        watchUrl={movie.watchUrl}
         title={movie.title}
         year={movie.year}
         editable={editable}

@@ -26,7 +26,6 @@ export type ViewMode =
   | "guide"
   | "notes"
   | "overlaps"
-  | "party"
   | "recommendations";
 
 export type ThemeMode = "dark" | "light";
@@ -163,8 +162,8 @@ export interface Movie {
   collectionTmdbId?: number | null;
   // Ключ трейлера YouTube. Храним только ключ, а не целую ссылку.
   trailerKey?: string | null;
-  // Ролик на Rutube для просмотра прямо в карточке.
-  rutubeId?: string | null;
+  // Ссылка на видео для просмотра в карточке: Rutube, YouTube, VK и т.п.
+  watchUrl?: string | null;
   // Тайтл добавлен в чужой совместный список и не должен попадать в личный
   // лист того, кто его добавил.
   listOnly?: boolean;
@@ -209,7 +208,7 @@ export interface MovieDraft {
   collection: string;
   collectionTmdbId?: number | null;
   trailerKey?: string | null;
-  rutubeId?: string | null;
+  watchUrl?: string | null;
   listOnly?: boolean;
   listIds: string[];
 }

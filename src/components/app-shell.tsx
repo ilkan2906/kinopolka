@@ -131,10 +131,6 @@ const GuideView = dynamic(
   () => import("./guide-view").then((mod) => mod.GuideView),
   { ssr: false, loading: () => <SectionFallback /> },
 );
-const WatchPartyView = dynamic(
-  () => import("./watch-party-view").then((mod) => mod.WatchPartyView),
-  { ssr: false, loading: () => <SectionFallback /> },
-);
 const NotesView = dynamic(
   () => import("./notes-view").then((mod) => mod.NotesView),
   { ssr: false, loading: () => <SectionFallback /> },
@@ -359,8 +355,6 @@ function AppShellContent({ store }: { store: AppStore }) {
   const [overlapFocus, setOverlapFocus] = useState(false);
   const [overlapGroups, setOverlapGroups] = useState<OverlapGroup[]>([]);
   const [codeModalOpen, setCodeModalOpen] = useState(false);
-  // ?party=XXXXXX — приглашение в комнату совместного просмотра.
-  const [partyCode, setPartyCode] = useState("");
   const [accessOpen, setAccessOpen] = useState(false);
   const [collectionEditor, setCollectionEditor] = useState<
     { mode: "create" } | { mode: "edit"; name: string } | null
@@ -494,24 +488,6 @@ function AppShellContent({ store }: { store: AppStore }) {
       // Ignore private-mode quota errors.
     }
   }, [filtersBySheet, filtersHydrated]);
-
-  // Ссылка-приглашение в комнату совместного просмотра: /?party=XXXXXX.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const party = params.get("party")?.trim();
-    if (!party) return;
-    // Параметр уберём из адреса — ссылка не должна тянуться в истории.
-    const url = new URL(window.location.href);
-    url.searchParams.delete("party");
-    window.history.replaceState({}, "", url.pathname + url.search + url.hash);
-    const timer = window.setTimeout(() => {
-      setPartyCode(party);
-      setView("party");
-      setMobileOpen(false);
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   // Ссылка-приглашение вида /?list=TOKEN: после входа человек сразу
   // получает доступ к списку и попадает в него.
@@ -966,13 +942,6 @@ function AppShellContent({ store }: { store: AppStore }) {
         title: "Совпадения",
         description:
           "Тайтлы, которые есть и у вас, и в доступных чужих листах. Видно, у кого и с каким статусом — можно сравнить вкусы и найти, что посмотреть вместе.",
-      };
-    }
-    if (view === "party") {
-      return {
-        title: "Смотреть вместе",
-        description:
-          "Комната совместного просмотра: ведущий показывает экран, остальные видят его поток и обсуждают в чате. Видео идёт напрямую между браузерами.",
       };
     }
     if (view === "guide") {
@@ -2793,21 +2762,6 @@ function AppShellContent({ store }: { store: AppStore }) {
                 canDeleteHistory={currentUser.role === "owner"}
                 onDeleteHistoryRange={store.deleteHistoryRange}
                 onOpenMovie={openMovie}
-              />
-            )}
-
-            {view === "party" && (
-              <WatchPartyView
-                userId={currentUser.id}
-                userName={currentUser.name}
-                userColor={currentUser.color}
-                initialCode={partyCode}
-                onInitialCodeUsed={() => {
-                  setPartyCode("");
-                  const url = new URL(window.location.href);
-                  url.searchParams.delete("party");
-                  window.history.replaceState({}, "", url.pathname + url.search + url.hash);
-                }}
               />
             )}
 
