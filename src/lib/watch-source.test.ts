@@ -64,6 +64,21 @@ describe("ссылка «Смотреть»", () => {
     expect(source?.embedUrl).toBe("https://kion.ru/video/12345");
   });
 
+  it("распознаёт Internet Archive и превращает в iframe-плеер", () => {
+    const source = parseWatchSource(
+      "https://archive.org/details/night_of_the_living_dead",
+    );
+    expect(source?.kind).toBe("archive");
+    expect(source?.embedUrl).toBe(
+      "https://archive.org/embed/night_of_the_living_dead",
+    );
+    expect(
+      parseWatchSource("archive.org/embed/night_of_the_living_dead")?.url,
+    ).toBe("https://archive.org/details/night_of_the_living_dead");
+    // Ссылки-«не видео» на archive.org тоже становятся iframe, чтобы не гадать.
+    expect(parseWatchSource("https://archive.org/" )?.kind).toBe("iframe");
+  });
+
   it("мусор и пустое — null", () => {
     expect(parseWatchSource("")).toBeNull();
     expect(parseWatchSource("   ")).toBeNull();

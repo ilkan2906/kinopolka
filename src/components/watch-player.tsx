@@ -1,39 +1,41 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ChevronDown,
   ExternalLink,
   Loader2,
   Play,
+  RefreshCw,
   Search,
   Trash2,
   X,
 } from "lucide-react";
 import { formatDuration, isFullLength, parseRutubeId } from "@/lib/rutube";
 import { parseWatchSource } from "@/lib/watch-source";
+import type { WatchHit } from "@/lib/watch-search";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui";
 
-interface RutubeHit {
-  id: string;
-  title: string;
-  durationSec: number | null;
-  author: string;
-  year: number | null;
-}
+type SearchHit = WatchHit & { score: number; fullLength: boolean };
+
+const SOURCE_LABEL: Record<string, string> = {
+  rutube: "Rutube",
+  archive: "Internet Archive",
+};
 
 const KIND_HINT: Record<string, string> = {
   rutube: "Rutube — официальный плеер",
   youtube: "YouTube — официальный плеер",
   vk: "VK Видео — официальный плеер",
+  archive:
+    "Internet Archive — официальный плеер (общественное достояние)",
   video: "Прямая ссылка на видеофайл",
   iframe: "Встраивание как iframe: сайт должен разрешать показ в рамке",
 };
 
-// «Смотреть» в карточке тайтла: любая ссылка — Rutube, YouTube, VK Видео,
-// прямая ссылка на файл или произвольный адрес (iframe). Всё хранится в
-// movies.watch_url, поэтому ролик доступен и друзьям с доступом к листу.
+// «Смотреть» в карточке тайтла. Если ссылка ещё не сохранена — сайт сам ищет
+// ролик по названию и году (Rutube + Internet Archive) и сразу показывает
+// плеер; если уверенного совпадения нет — предлагает выбрать из найденного.
 export function WatchPlayer({
   movieId,
   watchUrl,
@@ -51,17 +53,28 @@ export function WatchPlayer({
   onSave: (patch: { watchUrl: string | null }) => void;
   className?: string;
 }) {
-  const source = useMemo(() => parseWatchSource(watchUrl), [watchUrl]);
-
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState(year ? `${title} ${year}` : title);
   const [busy, setBusy] = useState(false);
-  const [hits, setHits] = useState<RutubeHit[] | null>(null);
+  const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [error, setError] = useState("");
   const [link, setLink] = useState("");
   const [linkError, setLinkError] = useState("");
+  const autoTried = useRef("");
+  // Найденное автоматически показываем сразу, но в базу пишем только по
+  // кнопке «Запомнить» (или когда владелец листа — сразу).
+  const [autoHit, setAutoHit] = useState<SearchHit | null>(null);
+  const autoUrl = autoHit
+    ? autoHit.source === "rutube"
+      ? `https://rutube.ru/video/${autoHit.id}/`
+      : `https://archive.org/details/${encodeURIComponent(autoHit.id)}`
+    : null;
+  const effectiveSource = useMemo(
+    () => parseWatchSource(watchUrl) ?? parseWatchSource(autoUrl),
+    [watchUrl, autoUrl],
+  );
 
-  const runSearch = async () => {
+  const runSearch = async (silent = false) => {
     const q = query.trim();
     if (q.length < 2) {
       setError("Введите название тайтла");
@@ -69,20 +82,35 @@ export function WatchPlayer({
     }
     setBusy(true);
     setError("");
-    setHits(null);
+    if (!silent) setHits(null);
     try {
       const response = await fetch(
-        `/api/rutube?q=${encodeURIComponent(q)}${year ? `&year=${year}` : ""}`,
+        `/api/video-search?q=${encodeURIComponent(q)}${year ? `&year=${year}` : ""}`,
       );
       const data = (await response.json()) as {
-        hits?: RutubeHit[];
+        hits?: SearchHit[];
+        best?: SearchHit | null;
         error?: string;
       };
       if (!response.ok || data.error) {
-        setError(data.error ?? "Поиск на Rutube недоступен");
+        setError(data.error ?? "Поиск недоступен");
         return;
       }
-      setHits(data.hits ?? []);
+      const found = data.hits ?? [];
+      setHits(found);
+      // Уверенное совпадение сразу показываем в карточке, без нажатий.
+      if (!watchUrl && data.best) {
+        setAutoHit(data.best);
+        // Владелец листа — запоминаем сразу, чтобы не искать при каждом заходе.
+        if (editable) {
+          const parsed = parseWatchSource(
+            data.best.source === "rutube"
+              ? `https://rutube.ru/video/${data.best.id}/`
+              : `https://archive.org/details/${encodeURIComponent(data.best.id)}`,
+          );
+          if (parsed) onSave({ watchUrl: parsed.url });
+        }
+      }
     } catch {
       setError("Не удалось связаться с сервером");
     } finally {
@@ -90,11 +118,20 @@ export function WatchPlayer({
     }
   };
 
+  // Автопоиск при открытии карточки, если ссылки ещё нет. Один раз на тайтл.
+  useEffect(() => {
+    if (watchUrl) return;
+    if (autoTried.current === movieId) return;
+    autoTried.current = movieId;
+    void runSearch(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [movieId, watchUrl]);
+
   const saveLink = () => {
     const parsed = parseWatchSource(link);
     if (!parsed) {
       setLinkError(
-        "Нужна ссылка: rutube.ru, youtube.com, youtu.be, vk.com/video… или прямая на .mp4/.m3u8",
+        "Нужна ссылка: rutube.ru, youtube.com, youtu.be, vk.com/video…, archive.org/details/… или прямая на .mp4/.m3u8",
       );
       return;
     }
@@ -104,8 +141,14 @@ export function WatchPlayer({
     setSearchOpen(false);
   };
 
-  const pickHit = (hit: RutubeHit) => {
-    onSave({ watchUrl: `https://rutube.ru/video/${hit.id}/` });
+  const pickHit = (hit: SearchHit) => {
+    const parsed = parseWatchSource(
+      hit.source === "rutube"
+        ? `https://rutube.ru/video/${hit.id}/`
+        : `https://archive.org/details/${encodeURIComponent(hit.id)}`,
+    );
+    if (!parsed) return;
+    onSave({ watchUrl: parsed.url });
     setSearchOpen(false);
   };
 
@@ -126,6 +169,7 @@ export function WatchPlayer({
             <button
               type="button"
               onClick={() => {
+                if (!searchOpen && hits === null) void runSearch();
                 setSearchOpen((prev) => !prev);
                 setError("");
               }}
@@ -139,12 +183,36 @@ export function WatchPlayer({
               ) : (
                 <>
                   <Search className="h-3 w-3" />
-                  {source ? "Другой источник" : "Найти в Rutube"}
+                  {effectiveSource ? "Другой источник" : "Найти видео"}
                 </>
               )}
             </button>
           )}
-          {source && editable && (
+          {editable && (
+            <button
+              type="button"
+              onClick={() => void runSearch()}
+              disabled={busy}
+              title="Искать заново"
+              aria-label="Искать заново"
+              className="rounded-md border border-line bg-surface p-1 text-faint transition hover:text-accent disabled:opacity-50"
+            >
+              <RefreshCw className={busy ? "h-3 w-3 animate-spin" : "h-3 w-3"} />
+            </button>
+          )}
+          {autoHit && !watchUrl && editable && (
+            <button
+              type="button"
+              onClick={() => {
+                const parsed = parseWatchSource(autoUrl ?? "");
+                if (parsed) onSave({ watchUrl: parsed.url });
+              }}
+              className="rounded-md border border-accent/40 bg-accent-soft px-2 py-1 text-[10px] font-semibold text-accent transition hover:bg-accent hover:text-accent-ink"
+            >
+              Запомнить
+            </button>
+          )}
+          {effectiveSource && editable && (
             <button
               type="button"
               onClick={() => onSave({ watchUrl: null })}
@@ -158,13 +226,20 @@ export function WatchPlayer({
         </div>
       </div>
 
-      {source ? (
+      {autoHit && !watchUrl && !editable && (
+        <p className="mb-1.5 text-[9.5px] text-faint">
+          Видео подобрано автоматически, но не сохранено в карточке — владелец
+          листа может закрепить его кнопкой «Запомнить».
+        </p>
+      )}
+
+      {effectiveSource ? (
         <>
-          {source.kind === "video" ? (
+          {effectiveSource.kind === "video" ? (
             // Прямая ссылка на видеофайл: обычный <video>.
             <video
-              key={movieId + source.embedUrl}
-              src={source.embedUrl}
+              key={movieId + effectiveSource.embedUrl}
+              src={effectiveSource.embedUrl}
               controls
               playsInline
               preload="metadata"
@@ -173,22 +248,22 @@ export function WatchPlayer({
           ) : (
             <div className="aspect-video overflow-hidden rounded-lg border border-line bg-black">
               <iframe
-                key={movieId + source.embedUrl}
-                src={source.embedUrl}
-                title={`${title} — ${source.label}`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                key={movieId + effectiveSource.embedUrl}
+                src={effectiveSource.embedUrl}
+                title={`${title} — ${effectiveSource.label}`}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                 allowFullScreen
-                referrerPolicy="strict-origin-when-cross-origin"
+                referrerPolicy="origin"
                 className="h-full w-full"
               />
             </div>
           )}
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[9.5px] text-faint">
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[9.5px] text-faint">
             <span className="rounded border border-line bg-surface px-1.5 py-0.5 font-semibold text-muted">
-              {source.label}
+              {effectiveSource.label}
             </span>
             <a
-              href={source.url}
+              href={effectiveSource.url}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 font-semibold text-muted transition hover:text-accent"
@@ -196,15 +271,24 @@ export function WatchPlayer({
               <ExternalLink className="h-2.5 w-2.5" />
               Открыть на сайте
             </a>
-            <span>{KIND_HINT[source.kind] ?? ""}</span>
+            <span>{KIND_HINT[effectiveSource.kind] ?? ""}</span>
           </div>
         </>
       ) : (
-        <p className="text-[10px] leading-relaxed text-faint">
-          {editable
-            ? "Ссылка ещё не добавлена. Вставьте ссылку на Rutube, YouTube, VK Видео, прямую ссылку на видеофайл или просто нажмите «Найти в Rutube»."
-            : "Ссылка ещё не добавлена."}
-        </p>
+        <div className="rounded-lg border border-dashed border-line px-3 py-4 text-center">
+          {busy ? (
+            <span className="inline-flex items-center gap-1.5 text-[10.5px] text-muted">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+              Ищем «{title}» на Rutube и в Internet Archive…
+            </span>
+          ) : (
+            <p className="text-[10.5px] leading-relaxed text-muted">
+              {editable
+                ? "Видео пока не найдено. Нажмите «Найти видео» — поищем на Rutube и в Internet Archive, — или вставьте ссылку сами."
+                : "Видео пока не добавлено."}
+            </p>
+          )}
+        </div>
       )}
 
       {editable && searchOpen && (
@@ -222,65 +306,68 @@ export function WatchPlayer({
                   void runSearch();
                 }
               }}
-              placeholder="Название для поиска на Rutube"
+              placeholder="Название для поиска"
               className="field flex-1 bg-surface text-[11px]"
             />
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => void runSearch()}
-              disabled={busy}
-            >
+            <Button size="sm" variant="outline" onClick={() => void runSearch()} disabled={busy}>
               {busy ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <Search className="h-3 w-3" />
+                <Search className="h-3.5 w-3.5" />
               )}
               Найти
             </Button>
           </div>
-
-          {error && <p className="text-[9.5px] text-negative">{error}</p>}
-
+          {error && <p className="text-[10px] text-negative">{error}</p>}
           {busy && (
             <p className="flex items-center gap-1.5 text-[10px] text-faint">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Ищем на Rutube…
+              Ищем на Rutube и в Internet Archive…
             </p>
           )}
-
-          {hits && hits.length === 0 && (
-            <p className="text-[10px] text-faint">
-              На Rutube ничего не нашлось. Вставьте ссылку с другой площадки.
+          {hits && hits.length === 0 && !busy && (
+            <p className="rounded-lg border border-dashed border-line px-3 py-3 text-center text-[10.5px] text-faint">
+              Ничего не нашлось. Проверьте название или вставьте ссылку вручную.
             </p>
           )}
-
           {hits && hits.length > 0 && (
-            <div className="max-h-[220px] space-y-1 overflow-y-auto pr-1">
+            <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
               {hits.map((hit) => (
                 <button
-                  key={hit.id}
+                  key={`${hit.source}:${hit.id}`}
                   type="button"
                   onClick={() => pickHit(hit)}
-                  className="flex w-full items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5 text-left transition hover:border-accent/40"
+                  className="flex w-full items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5 text-left transition hover:border-accent/40 hover:bg-surface-2"
                 >
-                  <Play className="h-3 w-3 shrink-0 text-accent" />
+                  {/* eslint-disable-next-line @next/next/no-img-element -- миниатюра с площадки */}
+                  <img
+                    src={hit.thumbnail}
+                    alt=""
+                    loading="lazy"
+                    className="h-10 w-16 shrink-0 rounded object-cover"
+                    onError={(event) => {
+                      event.currentTarget.style.visibility = "hidden";
+                    }}
+                  />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[10.5px] font-semibold text-ink">
+                    <span className="line-clamp-1 block text-[11px] font-medium text-ink">
                       {hit.title}
                     </span>
-                    <span className="block truncate text-[9.5px] text-faint">
-                      {[
-                        hit.year ? String(hit.year) : "",
-                        formatDuration(hit.durationSec),
-                        isFullLength(hit.durationSec) ? "полный" : "короткий",
-                        hit.author,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
+                    <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[9.5px] text-faint">
+                      <span className="rounded bg-surface-2 px-1 font-semibold text-muted">
+                        {SOURCE_LABEL[hit.source]}
+                      </span>
+                      {hit.year ? <span>{hit.year}</span> : null}
+                      {isFullLength(hit.durationSec) ? (
+                        <span className="font-semibold text-positive">
+                          полный · {formatDuration(hit.durationSec)}
+                        </span>
+                      ) : hit.durationSec ? (
+                        <span>короткий · {formatDuration(hit.durationSec)}</span>
+                      ) : null}
+                      {hit.author ? <span className="line-clamp-1 max-w-[9rem]">{hit.author}</span> : null}
                     </span>
                   </span>
-                  <ChevronDown className="h-3 w-3 shrink-0 rotate-[-90deg] text-faint" />
                 </button>
               ))}
             </div>
@@ -299,7 +386,7 @@ export function WatchPlayer({
                   saveLink();
                 }
               }}
-              placeholder="Ссылка: Rutube, YouTube, VK Видео, .mp4…"
+              placeholder="Ссылка: Rutube, YouTube, VK Видео, archive.org, .mp4…"
               className="field flex-1 bg-surface text-[11px]"
             />
             <Button size="sm" variant="outline" onClick={saveLink}>

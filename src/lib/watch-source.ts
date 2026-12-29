@@ -3,7 +3,13 @@
 
 import { parseRutubeId } from "./rutube";
 
-export type WatchSourceKind = "rutube" | "youtube" | "vk" | "video" | "iframe";
+export type WatchSourceKind =
+  | "rutube"
+  | "youtube"
+  | "vk"
+  | "archive"
+  | "video"
+  | "iframe";
 
 export interface WatchSource {
   kind: WatchSourceKind;
@@ -24,6 +30,19 @@ function withScheme(raw: string): string {
   if (/^https?:\/\//i.test(text)) return text;
   if (text.startsWith("//")) return `https:${text}`;
   return `https://${text.replace(/^\/+/, "")}`;
+}
+
+function archiveIdentifier(parsed: URL): string | null {
+  const host = parsed.hostname.replace(/^www\./i, "").toLowerCase();
+  if (host !== "archive.org") return null;
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  if (parts[0] === "details" || parts[0] === "embed") {
+    const id = parts[1] ?? "";
+    if (!id) return null;
+    // Разрешаем только безопасные символы идентификатора.
+    return /^[A-Za-z0-9._-]+$/.test(id) ? decodeURIComponent(id) : null;
+  }
+  return null;
 }
 
 function youtubeId(parsed: URL): string | null {
@@ -156,6 +175,17 @@ export function parseWatchSource(
   }
   if (/(^|\.)(vk\.com|vkvideo\.ru)$/i.test(parsed.hostname.replace(/^www\./i, ""))) {
     return { kind: "iframe", url: original, embedUrl: original, label: "VK Видео" };
+  }
+
+  // Internet Archive: страница details/<id> → официальный iframe-плеер.
+  const archiveId = archiveIdentifier(parsed);
+  if (archiveId) {
+    return {
+      kind: "archive",
+      url: `https://archive.org/details/${encodeURIComponent(archiveId)}`,
+      embedUrl: `https://archive.org/embed/${encodeURIComponent(archiveId)}`,
+      label: "Internet Archive",
+    };
   }
 
   // Прямая ссылка на видеофайл.
