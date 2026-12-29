@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { autoPick, rankHits, titleOverlap, type WatchHit } from "./watch-search";
+import {
+  autoPick,
+  rankHits,
+  titleOverlap,
+  type RankedHit,
+  type WatchHit,
+} from "./watch-search";
 
 function hit(patch: Partial<WatchHit>): WatchHit {
   return {
@@ -18,12 +24,21 @@ function hit(patch: Partial<WatchHit>): WatchHit {
 describe("автоподбор видео", () => {
   it("считает долю совпавших слов", () => {
     expect(titleOverlap("Матрица", "Матрица (1999)")).toBe(1);
-    expect(titleOverlap("Матрица 1999", "Матрица (1999)")).toBeLessThanOrEqual(1);
+    expect(titleOverlap("Матрица 1999", "Матрица (1999)")).toBe(1);
     expect(titleOverlap("Матрица", "Другой фильм")).toBe(0);
   });
 
   it("прощает словоформы", () => {
     expect(titleOverlap("титаны", "Атака титанов")).toBeGreaterThan(0);
+  });
+
+  it("год не считается словом названия", () => {
+    // Раньше «2021» из запроса совпадал с годом в чужом названии и давал
+    // ложный автоподбор.
+    expect(titleOverlap("Стендап: Inside 2021", "плейлист зимы 2021 года")).toBe(0);
+    expect(
+      titleOverlap("Стендап: Inside 2021", "Стендап: Inside (2021)"),
+    ).toBe(1);
   });
 
   it("годизвание и длительность поднимают полный ролик", () => {
@@ -44,6 +59,14 @@ describe("автоподбор видео", () => {
     expect(autoPick(ranked)?.title).toBe("Матрица (фильм, 1999)");
   });
 
+  it("совпадение только по году не выбирается само", () => {
+    const ranked = rankHits("Стендап: Inside", 2021, [
+      hit({ title: "плейлист: зимы 2021 года", year: 2021, durationSec: 5000 }),
+    ]);
+    expect(ranked[0].overlap).toBe(0);
+    expect(autoPick(ranked)).toBeNull();
+  });
+
   it("сомнительное совпадение не подставляется само", () => {
     const ranked = rankHits("Матрица", 1999, [
       hit({ title: "Совсем другое кино", year: 2005, durationSec: 300 }),
@@ -53,5 +76,21 @@ describe("автоподбор видео", () => {
 
   it("пустой список — без выбора", () => {
     expect(autoPick([])).toBeNull();
+  });
+
+  it("высокая уверенность отдельно от обычной", () => {
+    const exact = rankHits("Начало", 2010, [
+      hit({ title: "Начало (фильм, 2010)", year: 2010 }),
+    ]);
+    expect(autoPick(exact)?.overlap).toBeGreaterThanOrEqual(0.85);
+    const partial: RankedHit[] = [
+      {
+        ...hit({ title: "Стендап: Inside (2021)", year: 2021 }),
+        overlap: 0.4,
+        fullLength: true,
+        score: 1,
+      },
+    ];
+    expect(autoPick(partial)).toBeNull();
   });
 });

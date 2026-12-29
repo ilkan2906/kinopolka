@@ -161,9 +161,10 @@ export async function GET(request: Request) {
   const top = autoPick(ranked);
   return NextResponse.json({
     hits: ranked.slice(0, 20),
-    best: top,
+    // Год и длительность сами по себе не дают права на автоподбор: в best
+    // попадает только ролик, у которого совпало ещё и название.
+    best: top && top.overlap >= 0.5 ? top : null,
     found: ranked.length,
-    // Для подписи «найдено в …» на клиенте.
     rutubeCount: rutube.length,
     archiveCount: archive.length,
   });

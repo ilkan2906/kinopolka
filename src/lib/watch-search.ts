@@ -22,13 +22,18 @@ const STOP_WORDS = new Set(
   ),
 );
 
+// Чисел в словах навыка нет: год из запроса («Стендап: Inside 2021») не должен
+// совпадать с годом в чужом названии и давать ложный автоподбор.
 function words(value: string): string[] {
   return value
     .toLocaleLowerCase("ru")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .split(" ")
     .map((word) => word.trim())
-    .filter((word) => word.length > 1 && !STOP_WORDS.has(word));
+    .filter(
+      (word) =>
+        word.length > 1 && /\p{L}/u.test(word) && !STOP_WORDS.has(word),
+    );
 }
 
 /** Доля слов запроса, найденных в названии ролика (0..1). */
@@ -52,6 +57,8 @@ export function titleOverlap(query: string, candidate: string): number {
 
 export interface RankedHit extends WatchHit {
   score: number;
+  /** Доля слов названия, найденных в ролике (0..1). */
+  overlap: number;
   fullLength: boolean;
 }
 
@@ -73,6 +80,7 @@ export function rankHits(
       const archivePenalty = hit.source === "archive" ? -0.05 : 0;
       return {
         ...hit,
+        overlap,
         fullLength: (hit.durationSec ?? 0) >= 600,
         score: overlap + yearBonus + fullBonus + archivePenalty,
       };
@@ -87,5 +95,12 @@ export function rankHits(
 export function autoPick(hits: RankedHit[]): RankedHit | null {
   const top = hits[0];
   if (!top) return null;
+  // Год и длительность не спасают: название должно действительно совпасть.
+  if (top.overlap < 0.5) return null;
   return top.score >= 0.75 ? top : null;
+}
+
+/** Настолько уверенно, что можно сразу записать ссылку в карточку. */
+export function isConfident(hit: RankedHit | null): boolean {
+  return Boolean(hit && hit.overlap >= 0.85 && hit.score >= 1);
 }

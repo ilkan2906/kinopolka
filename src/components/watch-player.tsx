@@ -8,15 +8,17 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  UsersRound,
   X,
 } from "lucide-react";
 import { formatDuration, isFullLength, parseRutubeId } from "@/lib/rutube";
 import { parseWatchSource } from "@/lib/watch-source";
 import type { WatchHit } from "@/lib/watch-search";
+import { isConfident } from "@/lib/watch-search";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui";
 
-type SearchHit = WatchHit & { score: number; fullLength: boolean };
+type SearchHit = WatchHit & { score: number; overlap: number; fullLength: boolean };
 
 const SOURCE_LABEL: Record<string, string> = {
   rutube: "Rutube",
@@ -54,6 +56,29 @@ export function WatchPlayer({
   className?: string;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
+  const [autoMiss, setAutoMiss] = useState(false);
+  // iframe wparty.net — совместный просмотр в стороннем сервисе.
+  const [party, setParty] = useState<{ url: string } | null>(null);
+  const [partyBusy, setPartyBusy] = useState(false);
+  const [partyError, setPartyError] = useState("");
+  const openParty = async () => {
+    setPartyError("");
+    setPartyBusy(true);
+    try {
+      const response = await fetch("/api/wparty", { method: "POST" });
+      const data = (await response.json()) as { url?: string; error?: string };
+      if (!response.ok || !data.url) {
+        throw new Error(data.error ?? "wparty недоступен");
+      }
+      setParty({ url: data.url });
+    } catch (cause) {
+      setPartyError(
+        cause instanceof Error ? cause.message : "Не удалось открыть wparty",
+      );
+    } finally {
+      setPartyBusy(false);
+    }
+  };
   const [query, setQuery] = useState(year ? `${title} ${year}` : title);
   const [busy, setBusy] = useState(false);
   const [hits, setHits] = useState<SearchHit[] | null>(null);
@@ -61,8 +86,7 @@ export function WatchPlayer({
   const [link, setLink] = useState("");
   const [linkError, setLinkError] = useState("");
   const autoTried = useRef("");
-  // Найденное автоматически показываем сразу, но в базу пишем только по
-  // кнопке «Запомнить» (или когда владелец листа — сразу).
+  // Найденное автоматически показываем сразу (только уверенное совпадение).
   const [autoHit, setAutoHit] = useState<SearchHit | null>(null);
   const autoUrl = autoHit
     ? autoHit.source === "rutube"
@@ -98,18 +122,26 @@ export function WatchPlayer({
       }
       const found = data.hits ?? [];
       setHits(found);
-      // Уверенное совпадение сразу показываем в карточке, без нажатий.
-      if (!watchUrl && data.best) {
-        setAutoHit(data.best);
+      // В карточку сразу встаёт только уверенное совпадение (совпало
+      // название, высокая оценка). Если совпало одно слово из двух или
+      // только год — открываем список на выбор, а не чужой ролик.
+      const top = data.best ?? null;
+      if (!watchUrl && top && isConfident(top)) {
+        setAutoHit(top);
         // Владелец листа — запоминаем сразу, чтобы не искать при каждом заходе.
         if (editable) {
           const parsed = parseWatchSource(
-            data.best.source === "rutube"
-              ? `https://rutube.ru/video/${data.best.id}/`
-              : `https://archive.org/details/${encodeURIComponent(data.best.id)}`,
+            top.source === "rutube"
+              ? `https://rutube.ru/video/${top.id}/`
+              : `https://archive.org/details/${encodeURIComponent(top.id)}`,
           );
           if (parsed) onSave({ watchUrl: parsed.url });
         }
+      } else if (!watchUrl && editable) {
+        // Ссылки нет, а уверенного совпадения нет — раскрываем список,
+        // чтобы человек выбрал сам или вставил ссылку.
+        setSearchOpen(true);
+        setAutoMiss(true);
       }
     } catch {
       setError("Не удалось связаться с сервером");
@@ -212,6 +244,22 @@ export function WatchPlayer({
               Запомнить
             </button>
           )}
+          {editable && (
+            <button
+              type="button"
+              onClick={() => void openParty()}
+              disabled={partyBusy}
+              className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[10px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent disabled:opacity-50"
+              title="Открыть совместный просмотр на wparty.net"
+            >
+              {partyBusy ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <UsersRound className="h-3 w-3" />
+              )}
+              wparty
+            </button>
+          )}
           {effectiveSource && editable && (
             <button
               type="button"
@@ -283,12 +331,57 @@ export function WatchPlayer({
             </span>
           ) : (
             <p className="text-[10.5px] leading-relaxed text-muted">
-              {editable
-                ? "Видео пока не найдено. Нажмите «Найти видео» — поищем на Rutube и в Internet Archive, — или вставьте ссылку сами."
-                : "Видео пока не добавлено."}
+              {autoMiss && editable
+                ? "Видео пока не найдено: уверенного совпадения нет. Выберите подходящий ролик из списка ниже или вставьте ссылку вручную."
+                : editable
+                  ? "Видео пока не найдено. Нажмите «Найти видео» — поищем на Rutube и в Internet Archive, — или вставьте ссылку сами."
+                  : "Видео пока не добавлено."}
             </p>
           )}
         </div>
+      )}
+
+      {party && (
+        <div className="mt-3 space-y-1.5 border-t border-line pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-semibold text-muted">
+              Совместный просмотр wparty
+            </span>
+            <a
+              href={party.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-[10px] font-semibold text-accent hover:underline"
+            >
+              <ExternalLink className="h-3 w-3" />
+              Открыть в новой вкладке
+            </a>
+            <button
+              type="button"
+              onClick={() => setParty(null)}
+              className="ml-auto text-[10px] text-faint hover:text-ink"
+            >
+              Закрыть
+            </button>
+          </div>
+          <div className="aspect-video overflow-hidden rounded-lg border border-line bg-black">
+            <iframe
+              src={party.url}
+              title={`${title} — совместный просмотр wparty`}
+              allow="autoplay; fullscreen; clipboard-write; encrypted-media; picture-in-picture"
+              allowFullScreen
+              referrerPolicy="origin"
+              className="h-full w-full"
+            />
+          </div>
+          <p className="text-[9px] leading-relaxed text-faint">
+            Комната создана на wparty.net (сторонний сервис, свои условия
+            использования). Видео идёт через wparty, а не через наш сайт.
+          </p>
+        </div>
+      )}
+      {partyError && (
+        <p className="mt-2 text-[10px] text-negative">{partyError}</p>
       )}
 
       {editable && searchOpen && (
