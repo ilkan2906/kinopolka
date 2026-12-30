@@ -134,6 +134,8 @@ function draftFromMovie(
       watchEpisode: movie.watchEpisode ?? null,
       watchMinute: movie.watchMinute ?? null,
       watchedAt: movie.watchedAt ?? null,
+      watchMode: movie.watchMode ?? null,
+      wpartyUrl: movie.wpartyUrl ?? null,
       listOnly: movie.listOnly ?? false,
       listIds: [...movie.listIds],
     };
@@ -177,6 +179,8 @@ function draftFromMovie(
     watchEpisode: null,
     watchMinute: null,
     watchedAt: null,
+    watchMode: null,
+    wpartyUrl: null,
     listOnly: false,
     listIds: [],
   };
@@ -1597,6 +1601,7 @@ export function MovieModal({
                   watchUrl={draft.watchUrl ?? null}
                   title={draft.title || movie.title}
                   year={draft.year}
+                  durationMin={draft.durationMin}
                   editable
                   onSave={(next) => {
                     patch({ watchUrl: next.watchUrl });

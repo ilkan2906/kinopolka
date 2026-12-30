@@ -99,9 +99,16 @@ export function ContinueView({
       ) : (
         <div className="space-y-2">
           {list.map((movie) => {
-            const episodic = Boolean(movie.seasonsTotal || movie.episodesTotal);
+            const episodic = Boolean(
+              movie.seasonsTotal ||
+                movie.episodesTotal ||
+                movie.seasonEpisodes?.length ||
+                movie.type === "series" ||
+                movie.type === "anime",
+            );
             const label = progressLabel(movie, episodic);
             const status = statuses.find((item) => item.id === movie.status);
+            const viaWparty = movie.watchMode === "wparty";
             return (
               <div
                 key={movie.id}
@@ -133,6 +140,11 @@ export function ContinueView({
                         смотрели {relativeTime(movie.watchedAt)}
                       </span>
                     )}
+                    {viaWparty && (
+                      <span className="rounded bg-accent-soft px-1.5 py-0.5 font-semibold text-accent">
+                        wparty
+                      </span>
+                    )}
                   </div>
                   <p className="mt-1 text-[11px] font-medium text-accent">
                     {label || "место не указано"}
@@ -145,7 +157,7 @@ export function ContinueView({
                     onClick={() => onPlay(movie)}
                   >
                     <Play className="h-3.5 w-3.5" />
-                    Продолжить
+                    {viaWparty ? "Продолжить в wparty" : "Продолжить"}
                   </Button>
                   {editable(movie) && (
                     <button

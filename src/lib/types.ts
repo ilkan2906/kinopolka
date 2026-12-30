@@ -170,6 +170,8 @@ export interface Movie {
   watchEpisode?: number | null;
   watchMinute?: number | null;
   watchedAt?: string | null;
+  watchMode?: "player" | "wparty" | null;
+  wpartyUrl?: string | null;
   // Тайтл добавлен в чужой совместный список и не должен попадать в личный
   // лист того, кто его добавил.
   listOnly?: boolean;
@@ -219,6 +221,8 @@ export interface MovieDraft {
   watchEpisode?: number | null;
   watchMinute?: number | null;
   watchedAt?: string | null;
+  watchMode?: "player" | "wparty" | null;
+  wpartyUrl?: string | null;
   listOnly?: boolean;
   listIds: string[];
 }

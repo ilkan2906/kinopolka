@@ -373,6 +373,7 @@ function DrawerBody({
         watchUrl={movie.watchUrl}
         title={movie.title}
         year={movie.year}
+        durationMin={movie.durationMin}
         editable={editable}
         onSave={(patch) => onUpdate(patch)}
         onOpenTheater={onOpenTheater}

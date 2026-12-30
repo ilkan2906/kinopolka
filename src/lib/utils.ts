@@ -330,6 +330,8 @@ export function emptyMovieDraft(
     watchEpisode: null,
     watchMinute: null,
     watchedAt: null,
+    watchMode: null,
+    wpartyUrl: null,
     listOnly: false,
     listIds: [],
     ...overrides,

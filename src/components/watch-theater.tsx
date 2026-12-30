@@ -5,7 +5,9 @@ import {
   CalendarDays,
   Check,
   ExternalLink,
+  Loader2,
   Maximize2,
+  Minimize2,
   Play,
   Save,
   Star,
@@ -15,19 +17,29 @@ import {
 } from "lucide-react";
 import type { Movie, StatusDef } from "@/lib/types";
 import { parseWatchSource } from "@/lib/watch-source";
-import { progressLabel } from "@/lib/watch-progress";
+import { progressLabel, statusAfterContinue } from "@/lib/watch-progress";
 import { cn } from "@/lib/utils";
-import { Button, Modal, useToast } from "./ui";
+import { Button, useToast } from "./ui";
 
-// Большое окно просмотра: плеер Rutube/YouTube/VK/файла или комната wparty,
-// рядом — оценка, комментарий, даты и место, где досмотрели. Сделано, чтобы
-// не тыкать в маленькую карточку сбоку.
+// Страница просмотра на весь экран: слева плеер (Rutube/YouTube/VK/файл/iframe)
+// или комната wparty, справа — оценка, статус, даты, комментарий и место,
+// где досмотрели. Сворачивается в маленький плавающий мини-плеер.
 
 export interface TheaterOpenTarget {
   movie: Movie;
   wpartyUrl?: string | null;
   autoplayTab?: "player" | "wparty";
+  startMini?: boolean;
 }
+
+const SOURCE_KIND_HINT: Record<string, string> = {
+  rutube: "Rutube — официальный плеер",
+  youtube: "YouTube — официальный плеер",
+  vk: "VK Видео — официальный плеер",
+  archive: "Internet Archive — официальный плеер",
+  video: "Прямая ссылка на видеофайл",
+  iframe: "Встраивание как iframe",
+};
 
 export function WatchTheater({
   target,
@@ -36,6 +48,7 @@ export function WatchTheater({
   onClose,
   onUpdate,
   onProgress,
+  onMiniChange,
 }: {
   target: TheaterOpenTarget | null;
   statuses: StatusDef[];
@@ -44,12 +57,20 @@ export function WatchTheater({
   onUpdate: (id: string, patch: Partial<Movie>) => void;
   /** Тихая запись позиции без добавления в историю. */
   onProgress?: (id: string, patch: Partial<Movie>) => void;
+  /** Мини-режим меняется: чтобы адрес /watch/<id>?mini=1 был актуален. */
+  onMiniChange?: (mini: boolean) => void;
 }) {
   const toast = useToast();
   const movie = target?.movie ?? null;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const lastSavedMinuteRef = useRef<number | null>(null);
   const [tab, setTab] = useState<"player" | "wparty">("player");
+  const [mini, setMini] = useState(false);
+  // Панель оценки/дат/комментария справа: можно спрятать, чтобы плеер был шире.
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [wpartyUrl, setWpartyUrl] = useState<string | null>(null);
+  const [wpartyBusy, setWpartyBusy] = useState(false);
+  const [wpartyError, setWpartyError] = useState("");
   const [rating, setRating] = useState<number | null>(null);
   const [status, setStatus] = useState("");
   const [comment, setComment] = useState("");
@@ -60,11 +81,21 @@ export function WatchTheater({
   const [minute, setMinute] = useState("");
 
   const movieId = movie?.id ?? "";
+  // partyTriedFor не даёт запускать создание комнаты дважды подряд.
+  const [partyTriedFor, setPartyTriedFor] = useState("");
 
   /* eslint-disable react-hooks/set-state-in-effect -- окно открывается на другой тайтл: подтягиваем его поля */
   useEffect(() => {
     if (!movie) return;
-    setTab(target?.autoplayTab ?? "player");
+    setPartyTriedFor("");
+    const initialWparty = target?.wpartyUrl ?? movie.wpartyUrl ?? null;
+    setWpartyUrl(initialWparty);
+    setWpartyError("");
+    const initialTab =
+      target?.autoplayTab ??
+      (movie.watchMode === "wparty" ? "wparty" : "player");
+    setTab(initialTab);
+    setMini(Boolean(target?.startMini));
     setRating(movie.rating);
     setStatus(movie.status);
     setComment(movie.comment ?? "");
@@ -82,23 +113,70 @@ export function WatchTheater({
         : "",
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [movieId, target?.wpartyUrl]);
+  }, [movieId]);
+
+  // Если открыли wparty-вкладку, а комнаты ещё нет (или её потеряли) —
+  // создаём новую и сразу сохраняем ссылку на комнату в тайтл.
+  const partyKey = movie ? `${movie.id}:${tab}` : "";
+  useEffect(() => {
+    if (!movie) return;
+    if (tab !== "wparty") return;
+    if (wpartyUrl) return;
+    if (partyTriedFor === partyKey) return;
+    setPartyTriedFor(partyKey);
+    setWpartyBusy(true);
+    setWpartyError("");
+    void (async () => {
+      try {
+        const response = await fetch("/api/wparty", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            title: movie.title,
+            year: movie.year || null,
+          }),
+        });
+        const data = (await response.json()) as {
+          url?: string;
+          error?: string;
+        };
+        if (!response.ok || !data.url) {
+          throw new Error(data.error ?? "wparty недоступен");
+        }
+        setWpartyUrl(data.url);
+        onUpdate(movie.id, { wpartyUrl: data.url, watchMode: "wparty" });
+      } catch (cause) {
+        setWpartyError(
+          cause instanceof Error ? cause.message : "Не удалось открыть wparty",
+        );
+      } finally {
+        setWpartyBusy(false);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, wpartyUrl, movieId]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const source = useMemo(
-    () => parseWatchSource(movie?.watchUrl ?? null),
+    () => parseWatchSource(movie?.watchUrl),
     [movie?.watchUrl],
   );
-  const episodic = Boolean(
-    movie && (movie.seasonsTotal || movie.episodesTotal || movie.type !== "movie"),
-  );
-  const wpartyUrl = target?.wpartyUrl ?? null;
 
   if (!movie) return null;
 
+  const episodic = Boolean(
+    movie.seasonsTotal ||
+      movie.episodesTotal ||
+      movie.seasonEpisodes?.length ||
+      movie.type === "series" ||
+      movie.type === "anime",
+  );
+
   const parsedInt = (value: string) => {
     const number = Number(value);
-    return Number.isFinite(number) && value.trim() !== "" ? Math.max(0, Math.floor(number)) : null;
+    return Number.isFinite(number) && value.trim() !== ""
+      ? Math.max(0, Math.floor(number))
+      : null;
   };
 
   const dirty =
@@ -121,13 +199,23 @@ export function WatchTheater({
       watchSeason: parsedInt(season),
       watchEpisode: parsedInt(episode),
       watchMinute: parsedInt(minute),
+      watchMode: tab,
+      wpartyUrl: wpartyUrl ?? movie.wpartyUrl ?? null,
       ...extra,
     });
   };
 
   const saveAndMarkWatching = () => {
-    save({ watchedAt: new Date().toISOString() });
-    toast("Сохранено — тайтл появится в «Продолжить просмотр»");
+    // «Продолжить позже» — значит, тайтл ещё смотрим: если он был отмечен
+    // просмотренным, возвращаем статус «Смотрю», иначе он уедет в завершённые
+    // и не попадёт в активный список «Продолжить просмотр».
+    const nextStatus = statusAfterContinue(status);
+    setStatus(nextStatus);
+    save({
+      status: nextStatus as Movie["status"],
+      watchedAt: new Date().toISOString(),
+    });
+    toast("Сохранено — тайтл в «Продолжить просмотр»");
   };
 
   const markWatched = () => {
@@ -139,243 +227,369 @@ export function WatchTheater({
     toast("Отмечено просмотренным");
   };
 
+  const stage = () =>
+    tab === "wparty" ? (
+      wpartyUrl ? (
+        <iframe
+          src={wpartyUrl}
+          title={`${movie.title} — совместный просмотр wparty`}
+          allow="autoplay; fullscreen; clipboard-write; encrypted-media; picture-in-picture"
+          allowFullScreen
+          referrerPolicy="origin"
+          className="h-full w-full border-0 bg-black"
+        />
+      ) : (
+        <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 bg-black/60 px-6 text-center text-[12px] text-muted">
+          {wpartyBusy ? (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin text-accent" />
+              Создаём комнату wparty для «{movie.title}»…
+            </>
+          ) : wpartyError ? (
+            <>
+              <p className="text-negative">{wpartyError}</p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setPartyTriedFor("");
+                  setWpartyUrl(null);
+                }}
+              >
+                Попробовать снова
+              </Button>
+            </>
+          ) : (
+            "Комната wparty ещё не создана"
+          )}
+        </div>
+      )
+    ) : source ? (
+      source.kind === "video" ? (
+        <video
+          key={movie.id + source.embedUrl}
+          ref={videoRef}
+          src={source.embedUrl}
+          controls
+          playsInline
+          preload="metadata"
+          onLoadedMetadata={(event) => {
+            const saved = movie.watchMinute ?? 0;
+            if (saved > 5 && event.currentTarget.duration > saved) {
+              event.currentTarget.currentTime = saved;
+            }
+          }}
+          onTimeUpdate={(event) => {
+            if (!editable) return;
+            const minute = Math.floor(event.currentTarget.currentTime / 60);
+            if (minute === lastSavedMinuteRef.current) return;
+            if (minute <= 0) return;
+            lastSavedMinuteRef.current = minute;
+            (onProgress ?? onUpdate)(movie.id, {
+              watchMinute: minute,
+              watchedAt: new Date().toISOString(),
+            });
+          }}
+          className="h-full w-full bg-black"
+        />
+      ) : (
+        <iframe
+          key={movie.id + source.embedUrl}
+          src={source.embedUrl}
+          title={`${movie.title} — ${source.label}`}
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          allowFullScreen
+          referrerPolicy="origin"
+          className="h-full w-full border-0 bg-black"
+        />
+      )
+    ) : (
+      <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 bg-black/60 px-6 text-center text-[12px] text-muted">
+        <p>Видео для этого тайтла ещё не выбрано.</p>
+        <p className="text-[10.5px] text-faint">
+          Закройте окно и в карточке нажмите «Найти видео» или вставьте ссылку.
+        </p>
+      </div>
+    );
+
+  // Одна разметка на два режима: развёрнутый и мини-плеер. Плеер (iframe или
+  // <video>) всегда в одном месте дерева, поэтому при сворачивании он не
+  // перезагружается и воспроизведение не сбрасывается.
   return (
-    <Modal
-      open={Boolean(target)}
-      onClose={onClose}
-      size="xl"
-      title={movie.title}
-      description={
-        [movie.year || null, statuses.find((item) => item.id === movie.status)?.label]
-          .filter(Boolean)
-          .join(" · ") || undefined
-      }
+    <div
+      className={cn(
+        mini
+          ? "fixed bottom-4 right-4 z-[90] w-[min(420px,92vw)] overflow-hidden rounded-2xl border border-line bg-surface shadow-pop"
+          : "fixed inset-0 z-[80] flex flex-col bg-canvas text-ink",
+      )}
+      role="dialog"
+      aria-modal="true"
+      aria-label={mini ? `Мини-плеер: ${movie.title}` : `Просмотр: ${movie.title}`}
     >
-      <div className="space-y-3 px-5 py-4 sm:px-6">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Верхняя полоса развёрнутого режима */}
+      {!mini && (
+        <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface/95 px-4 py-2.5 backdrop-blur sm:px-6">
           <button
             type="button"
-            onClick={() => setTab("player")}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition",
-              tab === "player"
-                ? "bg-accent-soft text-accent"
-                : "text-muted hover:bg-surface-2 hover:text-ink",
-            )}
+            onClick={onClose}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px] font-semibold text-muted transition hover:text-ink"
           >
-            <Play className="h-3.5 w-3.5" />
-            Плеер
+            <X className="h-3.5 w-3.5" />
+            Закрыть
           </button>
-          {(wpartyUrl || target?.autoplayTab === "wparty") && (
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-display text-[15px] font-semibold leading-tight text-ink">
+              {movie.title}
+            </p>
+            <p className="mt-0.5 truncate text-[10.5px] text-faint">
+              {[
+                movie.year || null,
+                statuses.find((item) => item.id === movie.status)?.label,
+                source?.label,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setTab("wparty")}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition",
-                tab === "wparty"
-                  ? "bg-accent-soft text-accent"
-                  : "text-muted hover:bg-surface-2 hover:text-ink",
-              )}
+              onClick={() => setPanelOpen((prev) => !prev)}
+              title={panelOpen ? "Скрыть панель оценки" : "Показать оценку и детали"}
+              aria-label={panelOpen ? "Скрыть панель оценки" : "Показать оценку и детали"}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[10.5px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
             >
-              <UsersRound className="h-3.5 w-3.5" />
-              wparty — вместе
+              <Star className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {panelOpen ? "Скрыть панель" : "Оценка и детали"}
+              </span>
             </button>
-          )}
-          {movie.watchUrl && (
-            <a
-              href={movie.watchUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="ml-auto inline-flex items-center gap-1 text-[10.5px] font-semibold text-muted transition hover:text-accent"
+            {movie.watchUrl && source && (
+              <a
+                href={movie.watchUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[10.5px] font-semibold text-muted transition hover:text-accent"
+              >
+                <ExternalLink className="h-3 w-3" />
+                <span className="hidden sm:inline">Открыть на сайте</span>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setMini(true);
+                onMiniChange?.(true);
+              }}
+              title="Свернуть в мини-плеер"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[10.5px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
             >
-              <ExternalLink className="h-3 w-3" />
-              Открыть на сайте
-            </a>
+              <Minimize2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">В мини-плеер</span>
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Шапка мини-плеера */}
+      {mini && (
+        <div className="flex items-center gap-2 border-b border-line bg-surface-2/70 px-3 py-2">
+          <Play className="h-3.5 w-3.5 shrink-0 text-accent" />
+          <p className="min-w-0 flex-1 truncate text-[11px] font-semibold text-ink">
+            {movie.title}
+          </p>
+          {movie.year ? (
+            <span className="text-[10px] text-faint">{movie.year}</span>
+          ) : null}
+          {editable && dirty && (
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+              title="Есть несохранённые изменения"
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setMini(false);
+              onMiniChange?.(false);
+            }}
+            title="Развернуть"
+            aria-label="Развернуть плеер"
+            className="rounded-md border border-line bg-surface p-1 text-muted transition hover:text-accent"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Закрыть"
+            aria-label="Закрыть плеер"
+            className="rounded-md border border-line bg-surface p-1 text-muted transition hover:text-negative"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      <div
+        className={cn(
+          mini ? "" : "flex min-h-0 flex-1 flex-col md:flex-row",
+        )}
+      >
+        {/* Плеер/комната: в развёрнутом режиме занимает всё место, в мини —
+            маленькое окно 16:9 */}
+        <div
+          className={cn(
+            mini
+              ? "aspect-video w-full overflow-hidden bg-black"
+              : "flex min-h-0 flex-1 flex-col bg-black",
+          )}
+        >
+          {!mini && (
+            <div className="flex items-center gap-1.5 px-3 py-2 sm:px-4">
+              <button
+                type="button"
+                onClick={() => setTab("player")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition",
+                  tab === "player"
+                    ? "bg-accent text-accent-ink"
+                    : "bg-white/5 text-muted hover:bg-white/10 hover:text-ink",
+                )}
+              >
+                <Play className="h-3.5 w-3.5" />
+                Плеер
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("wparty")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition",
+                  tab === "wparty"
+                    ? "bg-accent text-accent-ink"
+                    : "bg-white/5 text-muted hover:bg-white/10 hover:text-ink",
+                )}
+                title="Совместный просмотр на wparty.net"
+              >
+                <UsersRound className="h-3.5 w-3.5" />
+                wparty — вместе
+              </button>
+              {tab === "wparty" && wpartyUrl && (
+                <a
+                  href={wpartyUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ml-auto inline-flex items-center gap-1 text-[10.5px] font-semibold text-muted transition hover:text-accent"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Открыть в новой вкладке
+                </a>
+              )}
+            </div>
+          )}
+          <div
+            className={cn(
+              mini
+                ? "h-full w-full"
+                : "min-h-[52dvh] flex-1 overflow-hidden bg-black md:min-h-0",
+            )}
+          >
+            {stage()}
+          </div>
+          {!mini && (
+            <p className="border-t border-white/10 px-4 py-1.5 text-[9.5px] leading-relaxed text-faint">
+              {tab === "wparty"
+                ? "Комната создана на wparty.net (сторонний сервис, свои условия использования). Видео идёт через wparty, а не через наш сайт." +
+                  (wpartyUrl ? " Ссылка на комнату: " + wpartyUrl : "")
+                : source
+                  ? SOURCE_KIND_HINT[source.kind] ?? ""
+                  : ""}
+            </p>
           )}
         </div>
 
-        {tab === "wparty" && wpartyUrl ? (
-          <div className="overflow-hidden rounded-xl border border-line bg-black">
-            <iframe
-              src={wpartyUrl}
-              title={`${movie.title} — совместный просмотр wparty`}
-              allow="autoplay; fullscreen; clipboard-write; encrypted-media; picture-in-picture"
-              allowFullScreen
-              referrerPolicy="origin"
-              className="aspect-video h-[58dvh] max-h-[70dvh] w-full"
-            />
-          </div>
-        ) : source ? (
-          source.kind === "video" ? (
-            <video
-              key={movie.id + source.embedUrl}
-              ref={videoRef}
-              src={source.embedUrl}
-              controls
-              playsInline
-              preload="metadata"
-              onLoadedMetadata={(event) => {
-                // Продолжаем с сохранённой минуты (если она есть).
-                const saved = movie.watchMinute ?? 0;
-                if (saved > 5 && event.currentTarget.duration > saved) {
-                  event.currentTarget.currentTime = saved;
-                }
-              }}
-              onTimeUpdate={(event) => {
-                if (!editable) return;
-                const minute = Math.floor(event.currentTarget.currentTime / 60);
-                if (minute === lastSavedMinuteRef.current) return;
-                if (minute <= 0) return;
-                lastSavedMinuteRef.current = minute;
-                // Сохраняем без истории — это служебная отметка, а не правка.
-                (onProgress ?? onUpdate)(movie.id, {
-                  watchMinute: minute,
-                  watchedAt: new Date().toISOString(),
-                });
-              }}
-              className="aspect-video max-h-[70dvh] w-full rounded-xl border border-line bg-black"
-            />
-          ) : (
-            <div className="overflow-hidden rounded-xl border border-line bg-black">
-              <iframe
-                key={movie.id + source.embedUrl}
-                src={source.embedUrl}
-                title={`${movie.title} — ${source.label}`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                allowFullScreen
-                referrerPolicy="origin"
-                className="aspect-video h-[58dvh] max-h-[70dvh] w-full"
-              />
-            </div>
-          )
-        ) : (
-          <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-surface-2/30 px-4 py-12 text-center">
-            <Maximize2 className="h-5 w-5 text-faint" />
-            <p className="text-[11.5px] text-muted">
-              В карточке пока нет ссылки на видео. Нажмите «Найти видео» в
-              карточке тайтла — подберём ролик с Rutube или Internet Archive.
-            </p>
-          </div>
-        )}
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-2 rounded-xl border border-line bg-surface-2/40 p-3">
-            <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-faint">
-              Оценка
-            </p>
-            <div className="flex flex-wrap gap-1">
-              {Array.from({ length: 10 }, (_, index) => index + 1).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setRating(rating === value ? null : value)}
-                  className={cn(
-                    "h-7 w-7 rounded-md border text-[11px] font-bold tabular-nums transition",
-                    rating === value
-                      ? "border-accent bg-accent text-accent-ink"
-                      : "border-line bg-surface text-muted hover:border-accent/50 hover:text-accent",
-                  )}
-                  title={`${value} из 10`}
-                >
-                  {value}
-                </button>
-              ))}
-              {rating !== null && (
-                <button
-                  type="button"
-                  onClick={() => setRating(null)}
-                  className="ml-1 text-[10px] text-faint hover:text-negative"
-                >
-                  снять
-                </button>
-              )}
-            </div>
-            <p className="flex items-center gap-1 text-[10px] text-muted">
-              <Star className="h-3 w-3 text-accent" />
-              {rating ? `${rating} из 10` : "без оценки"}
-            </p>
-          </div>
-
-          <div className="space-y-2 rounded-xl border border-line bg-surface-2/40 p-3">
-            <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-faint">
-              Где досмотрел
-            </p>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {episodic && (
-                <>
-                  <label className="flex items-center gap-1 text-[10px] text-muted">
-                    <Tv className="h-3 w-3" />
-                    <span>сезон</span>
-                    <input
-                      type="number"
-                      min={1}
-                      value={season}
-                      onChange={(event) => setSeason(event.target.value)}
-                      className="field w-14 bg-surface px-1.5 py-1 text-[11px]"
-                    />
-                  </label>
-                  <label className="flex items-center gap-1 text-[10px] text-muted">
-                    <span>серия</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={episode}
-                      onChange={(event) => setEpisode(event.target.value)}
-                      className="field w-14 bg-surface px-1.5 py-1 text-[11px]"
-                    />
-                  </label>
-                </>
-              )}
-              <label className="flex items-center gap-1 text-[10px] text-muted">
-                <span>минута</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={minute}
-                  onChange={(event) => setMinute(event.target.value)}
-                  className="field w-16 bg-surface px-1.5 py-1 text-[11px]"
-                />
-              </label>
-            </div>
-            <p className="text-[9.5px] text-faint">
-              {progressLabel(
-                {
-                  watchSeason: parsedInt(season),
-                  watchEpisode: parsedInt(episode),
-                  watchMinute: parsedInt(minute),
-                },
-                episodic,
-              ) || "место пока не указано"}
-            </p>
-          </div>
-
-          <div className="space-y-2 rounded-xl border border-line bg-surface-2/40 p-3 sm:col-span-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-faint">
-                Даты просмотра
+        {/* Панель оценки/дат/комментария: в развёрнутом режиме, сворачивается кнопкой */}
+        {!mini && panelOpen && (
+          <aside className="w-full shrink-0 space-y-3 overflow-y-auto border-t border-line bg-surface px-4 py-4 sm:px-5 md:w-[340px] md:border-l md:border-t-0">
+            <div className="space-y-2 rounded-xl border border-line bg-surface-2/40 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-faint">
+                  Оценка
+                </p>
+                {rating !== null && editable && (
+                  <button
+                    type="button"
+                    onClick={() => setRating(null)}
+                    className="text-[9.5px] font-semibold text-faint transition hover:text-negative"
+                  >
+                    снять
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {Array.from({ length: 10 }, (_, index) => index + 1).map(
+                  (value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      disabled={!editable}
+                      onClick={() =>
+                        setRating((prev) => (prev === value ? null : value))
+                      }
+                      className={cn(
+                        "h-7 w-7 rounded-md border text-[11px] font-semibold transition",
+                        rating === value
+                          ? "border-accent bg-accent text-accent-ink"
+                          : "border-line bg-surface text-muted hover:border-accent/40 hover:text-ink",
+                      )}
+                    >
+                      {value}
+                    </button>
+                  ),
+                )}
+              </div>
+              <p className="flex items-center gap-1 text-[10px] text-muted">
+                <Star className="h-3 w-3 text-accent" />
+                {rating ? `${rating} из 10` : "без оценки"}
               </p>
-              <CalendarDays className="h-3 w-3 text-faint" />
-              <input
-                type="date"
-                value={startDate}
-                onChange={(event) => setStartDate(event.target.value)}
-                className="field w-[140px] bg-surface px-2 py-1 text-[10.5px]"
-                title="Начало"
-              />
-              <span className="text-[10px] text-faint">—</span>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(event) => setEndDate(event.target.value)}
-                className="field w-[140px] bg-surface px-2 py-1 text-[10.5px]"
-                title="Конец"
-              />
-              <label className="ml-auto flex items-center gap-1.5 text-[10px] text-muted">
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-line bg-surface-2/40 p-3">
+              <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-faint">
+                Просмотр
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="flex items-center gap-1 text-[10px] text-muted">
+                  <CalendarDays className="h-3 w-3" />
+                  <span>начал</span>
+                  <input
+                    type="date"
+                    value={startDate}
+                    disabled={!editable}
+                    onChange={(event) => setStartDate(event.target.value)}
+                    className="field w-[130px] bg-surface px-2 py-1 text-[10.5px]"
+                    title="Начало"
+                  />
+                </label>
+                <label className="flex items-center gap-1 text-[10px] text-muted">
+                  <span>закончил</span>
+                  <input
+                    type="date"
+                    value={endDate}
+                    disabled={!editable}
+                    onChange={(event) => setEndDate(event.target.value)}
+                    className="field w-[130px] bg-surface px-2 py-1 text-[10.5px]"
+                    title="Конец"
+                  />
+                </label>
+              </div>
+              <label className="flex items-center gap-1.5 text-[10px] text-muted">
                 <span>статус</span>
                 <select
                   value={status}
+                  disabled={!editable}
                   onChange={(event) => setStatus(event.target.value)}
-                  className="field bg-surface px-2 py-1 text-[10.5px]"
+                  className="field flex-1 bg-surface px-2 py-1 text-[10.5px]"
                 >
                   {statuses.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -385,42 +599,137 @@ export function WatchTheater({
                 </select>
               </label>
             </div>
-            <textarea
-              value={comment}
-              onChange={(event) => setComment(event.target.value)}
-              placeholder="Комментарий: что запомнилось, кому советовать?"
-              rows={2}
-              className="field w-full resize-y bg-surface text-[11px]"
-            />
-          </div>
-        </div>
-      </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3 sm:px-6">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {editable && (
-            <>
-              <Button variant="secondary" size="sm" onClick={saveAndMarkWatching}>
-                <Save className="h-3.5 w-3.5" />
-                Сохранить и продолжить позже
-              </Button>
-              <Button variant="ghost" size="sm" onClick={markWatched}>
-                <Check className="h-3.5 w-3.5" />
-                Отметить просмотренным
-              </Button>
-            </>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          {dirty && editable && (
-            <span className="text-[10px] text-faint">есть несохранённое</span>
-          )}
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            <X className="h-3.5 w-3.5" />
-            Закрыть
-          </Button>
-        </div>
+            <div className="space-y-2 rounded-xl border border-line bg-surface-2/40 p-3">
+              <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-faint">
+                Где досмотрел
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {episodic && (
+                  <>
+                    <label className="flex items-center gap-1 text-[10px] text-muted">
+                      <Tv className="h-3 w-3" />
+                      <span>сезон</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={season}
+                        disabled={!editable}
+                        onChange={(event) => setSeason(event.target.value)}
+                        className="field w-14 bg-surface px-1.5 py-1 text-[11px]"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1 text-[10px] text-muted">
+                      <span>серия</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={episode}
+                        disabled={!editable}
+                        onChange={(event) => setEpisode(event.target.value)}
+                        className="field w-14 bg-surface px-1.5 py-1 text-[11px]"
+                      />
+                    </label>
+                  </>
+                )}
+                <label className="flex items-center gap-1 text-[10px] text-muted">
+                  <span>минута</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={minute}
+                    disabled={!editable}
+                    onChange={(event) => setMinute(event.target.value)}
+                    className="field w-16 bg-surface px-1.5 py-1 text-[11px]"
+                  />
+                </label>
+              </div>
+              {progressLabel(
+                {
+                  watchSeason: parsedInt(season),
+                  watchEpisode: parsedInt(episode),
+                  watchMinute: parsedInt(minute),
+                },
+                episodic,
+              ) && (
+                <p className="text-[10px] text-muted">
+                  {progressLabel(
+                    {
+                      watchSeason: parsedInt(season),
+                      watchEpisode: parsedInt(episode),
+                      watchMinute: parsedInt(minute),
+                    },
+                    episodic,
+                  )}
+                </p>
+              )}
+              <p className="text-[9.5px] leading-relaxed text-faint">
+                Место сохраняется по кнопке «Сохранить и продолжить позже» и
+                видно во вкладке «Продолжить просмотр». Для файла по прямой
+                ссылке минута записывается сама.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-faint">
+                Комментарий
+              </p>
+              <textarea
+                value={comment}
+                disabled={!editable}
+                onChange={(event) => setComment(event.target.value)}
+                placeholder="Комментарий: что запомнилось, кому советовать?"
+                rows={3}
+                className="field w-full resize-y bg-surface text-[11px]"
+              />
+            </div>
+
+            {editable && (
+              <div className="flex flex-col gap-1.5 border-t border-line pt-3">
+                <Button
+                  variant="primary"
+                  size="md"
+                  aria-label="Сохранить и продолжить позже"
+                  data-testid="watch-save-continue"
+                  onClick={saveAndMarkWatching}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  Сохранить и продолжить позже
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="md"
+                  aria-label="Отметить просмотренным"
+                  data-testid="watch-mark-watched"
+                  onClick={markWatched}
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Отметить просмотренным
+                </Button>
+                <div className="mt-0.5 flex items-center justify-between gap-2">
+                  {dirty ? (
+                    <span className="text-[10px] text-accent">
+                      есть несохранённые изменения
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-faint">
+                      всё сохранено
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => save()}
+                    disabled={!dirty}
+                    className="rounded-md border border-line bg-surface px-2.5 py-1 text-[10.5px] font-semibold text-muted transition hover:text-ink disabled:opacity-40"
+                  >
+                    Сохранить поля
+                  </button>
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
       </div>
-    </Modal>
+    </div>
   );
 }

@@ -339,11 +339,12 @@ function AppShellContent({ store }: { store: AppStore }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [formState, setFormState] = useState<FormState>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
-  // Большое окно просмотра: тайтл и (если открыт) адрес комнаты wparty.
+  // Страница просмотра: тайтл, адрес комнаты wparty и старт в мини-режиме.
   const [theater, setTheater] = useState<{
     movieId: string;
     wpartyUrl?: string | null;
     autoplayTab?: "player" | "wparty";
+    startMini?: boolean;
   } | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [shareOwnerId, setShareOwnerId] = useState<string | null>(null);
@@ -502,6 +503,49 @@ function AppShellContent({ store }: { store: AppStore }) {
       // Ignore private-mode quota errors.
     }
   }, [filtersBySheet, filtersHydrated]);
+
+  // Страница просмотра — отдельный адрес /watch/<id тайтла> (и ?mini=1 для
+  // мини-плеера), а также старый вариант /?watch=<id>. Адрес можно обновить,
+  // сохранить в закладки или переслать: откроется тот же плеер.
+  const watchUrlSyncRef = useRef(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (watchUrlSyncRef.current) return;
+    watchUrlSyncRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const pathMatch = window.location.pathname.match(/^\/watch\/([^/]+)/);
+    const watchId = pathMatch
+      ? decodeURIComponent(pathMatch[1])
+      : params.get("watch")?.trim();
+    if (!watchId) return;
+    const isMini = params.get("mini") === "1";
+    const timer = window.setTimeout(() => {
+      setDetailId(null);
+      setTheater({
+        movieId: watchId,
+        autoplayTab: undefined,
+        startMini: isMini,
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (theater) {
+      // Красивый адрес страницы просмотра: /watch/<id>.
+      url.pathname = `/watch/${encodeURIComponent(theater.movieId)}`;
+      url.searchParams.delete("watch");
+      if (theater.startMini) url.searchParams.set("mini", "1");
+      else url.searchParams.delete("mini");
+    } else {
+      if (url.pathname.startsWith("/watch/")) url.pathname = "/";
+      url.searchParams.delete("watch");
+      url.searchParams.delete("mini");
+    }
+    window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+  }, [theater]);
 
   // Ссылка-приглашение вида /?list=TOKEN: после входа человек сразу
   // получает доступ к списку и попадает в него.
@@ -2832,7 +2876,14 @@ function AppShellContent({ store }: { store: AppStore }) {
                 onOpenMovie={openMovie}
                 onPlay={(movie) => {
                   setDetailId(null);
-                  setTheater({ movieId: movie.id, autoplayTab: "player" });
+                  // Возвращаемся туда, где смотрели: в обычный плеер или в
+                  // ту же комнату wparty, а не всегда в Rutube.
+                  setTheater({
+                    movieId: movie.id,
+                    wpartyUrl: movie.wpartyUrl ?? null,
+                    autoplayTab:
+                      movie.watchMode === "wparty" ? "wparty" : "player",
+                  });
                 }}
                 onStopTracking={(movie) =>
                   store.updateMovie(movie.id, {
@@ -2840,6 +2891,8 @@ function AppShellContent({ store }: { store: AppStore }) {
                     watchEpisode: null,
                     watchMinute: null,
                     watchedAt: null,
+                    watchMode: null,
+                    wpartyUrl: null,
                   })
                 }
               />
@@ -2918,7 +2971,11 @@ function AppShellContent({ store }: { store: AppStore }) {
           setTheater({
             movieId: detailMovie.id,
             wpartyUrl: options?.wpartyUrl ?? null,
-            autoplayTab: options?.wpartyUrl ? "wparty" : "player",
+            // Если режим не задан явно — театр сам решит по watchMode
+            // (после сохранения в wparty «Продолжить» откроет ту же вкладку).
+            autoplayTab:
+              options?.autoplayTab ??
+              (options?.wpartyUrl ? "wparty" : undefined),
           });
         }}
         onUpdate={(id, patch) => store.updateMovie(id, patch)}
@@ -2933,6 +2990,7 @@ function AppShellContent({ store }: { store: AppStore }) {
             movie: state.movies.find((item) => item.id === theater.movieId) ?? null!,
             wpartyUrl: theater.wpartyUrl ?? null,
             autoplayTab: theater.autoplayTab,
+            startMini: theater.startMini,
           }}
           statuses={ownStatuses}
           editable={Boolean(
@@ -2947,6 +3005,9 @@ function AppShellContent({ store }: { store: AppStore }) {
           onUpdate={(id, patch) => store.updateMovie(id, patch)}
           onProgress={(id, patch) =>
             store.updateMovie(id, patch, { history: false })
+          }
+          onMiniChange={(mini) =>
+            setTheater((prev) => (prev ? { ...prev, startMini: mini } : prev))
           }
         />
       )}
@@ -2999,7 +3060,7 @@ function AppShellContent({ store }: { store: AppStore }) {
                   setTheater({
                     movieId: formState.movie!.id,
                     wpartyUrl: options?.wpartyUrl ?? null,
-                    autoplayTab: options?.autoplayTab ?? "player",
+                    autoplayTab: options?.autoplayTab,
                   });
                 }
               : undefined

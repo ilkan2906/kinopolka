@@ -65,6 +65,15 @@ export function continueSortKey(movie: WatchProgress): number {
   return Number.isFinite(time) ? time : 0;
 }
 
+/**
+ * Статус после «Сохранить и продолжить позже»: завершённый тайтл снова
+ * становится «Смотрю», иначе он не попадёт в активный список «Продолжить
+ * просмотр» (туда идут только незавершённые).
+ */
+export function statusAfterContinue(current: string): string {
+  return current === "watched" || current === "rewatch" ? "watching" : current;
+}
+
 export function sortContinueMovies<T extends WatchProgressMovie>(movies: T[]): T[] {
   return [...movies].sort(
     (a, b) => continueSortKey(b) - continueSortKey(a),

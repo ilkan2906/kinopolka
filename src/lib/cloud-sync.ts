@@ -71,6 +71,8 @@ export interface MovieRow {
   watch_episode?: number | null;
   watch_minute?: number | null;
   watched_at?: string | null;
+  watch_mode?: string | null;
+  wparty_url?: string | null;
   list_only?: boolean | null;
   list_ids: string[] | null;
   created_at: string;
@@ -158,6 +160,13 @@ export function mapMovie(row: MovieRow): Movie {
     watchEpisode: row.watch_episode ?? null,
     watchMinute: row.watch_minute ?? null,
     watchedAt: row.watched_at ?? null,
+    watchMode:
+      row.watch_mode === "wparty"
+        ? "wparty"
+        : row.watch_mode === "player"
+          ? "player"
+          : null,
+    wpartyUrl: row.wparty_url ?? null,
     listOnly: row.list_only ?? false,
     listIds: row.list_ids ?? [],
     createdBy: row.owner_id,

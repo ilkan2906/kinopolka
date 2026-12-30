@@ -39,7 +39,10 @@ function pickYear(text: string): number | null {
 
 async function searchRutube(query: string, year: number | null): Promise<WatchHit[]> {
   try {
-    const search = year ? `${query} ${year}` : query;
+    // Год добавляем только если его ещё нет в запросе — иначе «Трансформеры
+    // 2007 2007» и Rutube возвращает мусор.
+    const search =
+      year && !query.includes(String(year)) ? `${query} ${year}` : query;
     const response = await fetch(
       `${RUTUBE_SEARCH}?query=${encodeURIComponent(search)}&limit=20`,
       {
@@ -146,6 +149,9 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query = (searchParams.get("q") ?? "").trim();
   const year = Number(searchParams.get("year") ?? 0) || null;
+  // Хронометраж тайтла в минутах (если есть): помогает выбрать полный фильм,
+  // а не 10-минутную нарезку.
+  const duration = Number(searchParams.get("duration") ?? 0) || null;
   if (query.length < 2) {
     return NextResponse.json(
       { error: "Введите название тайтла" },
@@ -157,7 +163,7 @@ export async function GET(request: Request) {
     searchArchive(query),
   ]);
   const all = [...rutube, ...archive];
-  const ranked = rankHits(query, year, all);
+  const ranked = rankHits(query, year, all, duration);
   const top = autoPick(ranked);
   return NextResponse.json({
     hits: ranked.slice(0, 20),

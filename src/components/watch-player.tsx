@@ -19,7 +19,15 @@ import { isConfident } from "@/lib/watch-search";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui";
 
-type SearchHit = WatchHit & { score: number; overlap: number; fullLength: boolean };
+type SearchHit = WatchHit & {
+  score: number;
+  overlap: number;
+  precision: number;
+  startsWithTitle: boolean;
+  fullLength: boolean;
+  junk: boolean;
+  durationMismatch: boolean;
+};
 
 const SOURCE_LABEL: Record<string, string> = {
   rutube: "Rutube",
@@ -47,6 +55,7 @@ export function WatchPlayer({
   editable,
   onSave,
   onOpenTheater,
+  durationMin,
   className,
 }: {
   movieId: string;
@@ -60,6 +69,8 @@ export function WatchPlayer({
     wpartyUrl?: string;
     autoplayTab?: "player" | "wparty";
   }) => void;
+  /** Хронометраж тайтла в минутах: помогает выбрать полный фильм, а не обзор. */
+  durationMin?: number | null;
   className?: string;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -134,7 +145,7 @@ export function WatchPlayer({
     if (!silent) setHits(null);
     try {
       const response = await fetch(
-        `/api/video-search?q=${encodeURIComponent(q)}${year ? `&year=${year}` : ""}`,
+        `/api/video-search?q=${encodeURIComponent(q)}${year ? `&year=${year}` : ""}${durationMin ? `&duration=${durationMin}` : ""}`,
       );
       const data = (await response.json()) as {
         hits?: SearchHit[];

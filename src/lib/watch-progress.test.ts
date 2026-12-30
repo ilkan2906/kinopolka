@@ -4,6 +4,7 @@ import {
   isContinueWatching,
   progressLabel,
   sortContinueMovies,
+  statusAfterContinue,
   type WatchProgressMovie,
 } from "./watch-progress";
 
@@ -24,6 +25,13 @@ function movie(patch: Partial<WatchProgressMovie> = {}): WatchProgressMovie {
 }
 
 describe("прогресс просмотра", () => {
+  it("«продолжить позже» возвращает просмотренное в «смотрю»", () => {
+    expect(statusAfterContinue("watched")).toBe("watching");
+    expect(statusAfterContinue("rewatch")).toBe("watching");
+    expect(statusAfterContinue("watching")).toBe("watching");
+    expect(statusAfterContinue("want")).toBe("want");
+  });
+
   it("нормализует отрицательные и дробные значения", () => {
     expect(
       clampProgress({ seasonCurrent: 1, episodeCurrent: 0 }, {
