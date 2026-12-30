@@ -15,10 +15,11 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import type { Movie, StatusDef } from "@/lib/types";
+import type { HistoryEntry, Movie, StatusDef } from "@/lib/types";
 import { parseWatchSource } from "@/lib/watch-source";
-import { progressLabel, statusAfterContinue } from "@/lib/watch-progress";
+import { progressLabel } from "@/lib/watch-progress";
 import { cn } from "@/lib/utils";
+import { HistoryPanel } from "./history-panel";
 import { Button, useToast } from "./ui";
 
 // Страница просмотра на весь экран: слева плеер (Rutube/YouTube/VK/файл/iframe)
@@ -49,6 +50,8 @@ export function WatchTheater({
   onUpdate,
   onProgress,
   onMiniChange,
+  history = [],
+  onRevert,
 }: {
   target: TheaterOpenTarget | null;
   statuses: StatusDef[];
@@ -59,6 +62,10 @@ export function WatchTheater({
   onProgress?: (id: string, patch: Partial<Movie>) => void;
   /** Мини-режим меняется: чтобы адрес /watch/<id>?mini=1 был актуален. */
   onMiniChange?: (mini: boolean) => void;
+  /** История изменений этого тайтла — показывается справа внизу. */
+  history?: HistoryEntry[];
+  /** Вернуть старое значение из истории (кнопка «Вернуть это значение»). */
+  onRevert?: (entryId: string) => void;
 }) {
   const toast = useToast();
   const movie = target?.movie ?? null;
@@ -80,7 +87,9 @@ export function WatchTheater({
   const [episode, setEpisode] = useState("");
   const [minute, setMinute] = useState("");
 
+  /** Окно открылось на другой тайтл. */
   const movieId = movie?.id ?? "";
+  const hasHistory = history.length > 0 || Boolean(onRevert);
   // partyTriedFor не даёт запускать создание комнаты дважды подряд.
   const [partyTriedFor, setPartyTriedFor] = useState("");
 
@@ -95,7 +104,9 @@ export function WatchTheater({
       target?.autoplayTab ??
       (movie.watchMode === "wparty" ? "wparty" : "player");
     setTab(initialTab);
-    setMini(Boolean(target?.startMini));
+    // Мини-режим — только для обычного плеера: у wparty внутри iframe своя
+    // раскладка, в нём мини-плеер не нужен и только мешал бы.
+    setMini(Boolean(target?.startMini) && initialTab !== "wparty");
     setRating(movie.rating);
     setStatus(movie.status);
     setComment(movie.comment ?? "");
@@ -206,16 +217,12 @@ export function WatchTheater({
   };
 
   const saveAndMarkWatching = () => {
-    // «Продолжить позже» — значит, тайтл ещё смотрим: если он был отмечен
-    // просмотренным, возвращаем статус «Смотрю», иначе он уедет в завершённые
-    // и не попадёт в активный список «Продолжить просмотр».
-    const nextStatus = statusAfterContinue(status);
-    setStatus(nextStatus);
+    // «Продолжить позже» только сохраняет место просмотра.
+    // Статус тайтла человек ставт сам — отсюда он не меняется.
     save({
-      status: nextStatus as Movie["status"],
       watchedAt: new Date().toISOString(),
     });
-    toast("Сохранено — тайтл в «Продолжить просмотр»");
+    toast("Место сохранено — тайтл в «Продолжить просмотр»");
   };
 
   const markWatched = () => {
@@ -225,6 +232,16 @@ export function WatchTheater({
       watchedAt: new Date().toISOString(),
     });
     toast("Отмечено просмотренным");
+  };
+
+  // Переход на вкладку wparty в мини-режиме — сразу разворачиваем: у wparty
+  // нет своего мини-режима, и маленькая рамка ему только мешает.
+  const changeTab = (next: "player" | "wparty") => {
+    setTab(next);
+    if (next === "wparty" && mini) {
+      setMini(false);
+      onMiniChange?.(false);
+    }
   };
 
   const stage = () =>
@@ -375,18 +392,20 @@ export function WatchTheater({
                 <span className="hidden sm:inline">Открыть на сайте</span>
               </a>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setMini(true);
-                onMiniChange?.(true);
-              }}
-              title="Свернуть в мини-плеер"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[10.5px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
-            >
-              <Minimize2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">В мини-плеер</span>
-            </button>
+            {tab === "player" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMini(true);
+                  onMiniChange?.(true);
+                }}
+                title="Свернуть в мини-плеер"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[10.5px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">В мини-плеер</span>
+              </button>
+            )}
           </div>
         </header>
       )}
@@ -449,7 +468,7 @@ export function WatchTheater({
             <div className="flex items-center gap-1.5 px-3 py-2 sm:px-4">
               <button
                 type="button"
-                onClick={() => setTab("player")}
+                onClick={() => changeTab("player")}
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition",
                   tab === "player"
@@ -462,7 +481,7 @@ export function WatchTheater({
               </button>
               <button
                 type="button"
-                onClick={() => setTab("wparty")}
+                onClick={() => changeTab("wparty")}
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition",
                   tab === "wparty"
@@ -725,6 +744,24 @@ export function WatchTheater({
                     Сохранить поля
                   </button>
                 </div>
+              </div>
+            )}
+
+            {hasHistory && (
+              <div className="space-y-1.5 rounded-xl border border-line bg-surface-2/40 p-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-faint">
+                    История изменений
+                  </p>
+                  <span className="text-[10px] text-faint">{history.length}</span>
+                </div>
+                <HistoryPanel
+                  entries={history}
+                  onRevert={editable ? onRevert : undefined}
+                  showField
+                  limit={12}
+                  emptyText="Этот тайтл ещё не меняли после добавления."
+                />
               </div>
             )}
           </aside>

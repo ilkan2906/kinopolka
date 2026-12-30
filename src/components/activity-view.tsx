@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { FIELD_LABELS, STATUS_LABELS } from "@/lib/constants";
 import type { HistoryEntry, Movie, TypeDef, User } from "@/lib/types";
+import { cleanupRange, type CleanupPreset } from "@/lib/watch-progress";
 import { cn, formatHistoryValue, plural, relativeTime } from "@/lib/utils";
 import { Poster } from "./poster";
 import { Avatar, Badge, Button } from "./ui";
@@ -141,6 +142,22 @@ export function ActivityView({
   const [cleanupTo, setCleanupTo] = useState(() => inputDay(new Date()));
   const [cleanupBusy, setCleanupBusy] = useState(false);
   const [cleanupNotice, setCleanupNotice] = useState("");
+  const [cleanupPreset, setCleanupPreset] = useState<CleanupPreset | null>(null);
+  const earliestEntry = useMemo(
+    () =>
+      history.reduce<string | null>(
+        (min, entry) => (!min || entry.at < min ? entry.at : min),
+        null,
+      ),
+    [history],
+  );
+  const applyPreset = (preset: CleanupPreset) => {
+    const [from, to] = cleanupRange(preset, new Date(), earliestEntry);
+    setCleanupFrom(from);
+    setCleanupTo(to);
+    setCleanupPreset(preset);
+    setCleanupNotice("");
+  };
 
   const movieById = useMemo(() => {
     const map = new Map<string, Movie>();
@@ -356,6 +373,32 @@ export function ActivityView({
 
         {cleanupOpen && canDeleteHistory && onDeleteHistoryRange && (
           <div className="border-b border-line bg-negative/[0.04] px-3 py-2.5">
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-[9.5px] font-bold uppercase tracking-wider text-negative">
+                Быстро:
+              </span>
+              {([
+                ["today", "Сегодня"],
+                ["7d", "7 дней"],
+                ["30d", "30 дней"],
+                ["all", "За всё время"],
+              ] as [CleanupPreset, string][]).map(([preset, label]) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => applyPreset(preset)}
+                  aria-pressed={cleanupPreset === preset}
+                  className={cn(
+                    "rounded-md border px-2 py-0.5 text-[10px] font-semibold transition",
+                    cleanupPreset === preset
+                      ? "border-negative/50 bg-negative/15 text-negative"
+                      : "border-line bg-surface-2 text-muted hover:border-negative/30 hover:text-negative",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap items-end gap-2">
               <div className="mr-1 flex items-center gap-1.5 self-center text-[10px] font-bold uppercase tracking-wider text-negative">
                 <Trash2 className="h-3.5 w-3.5" />
@@ -367,7 +410,10 @@ export function ActivityView({
                   type="date"
                   value={cleanupFrom}
                   max={cleanupTo || undefined}
-                  onChange={(event) => setCleanupFrom(event.target.value)}
+                  onChange={(event) => {
+                    setCleanupFrom(event.target.value);
+                    setCleanupPreset(null);
+                  }}
                   className="field h-7 w-auto py-0 text-[11px]"
                 />
               </label>
@@ -377,7 +423,10 @@ export function ActivityView({
                   type="date"
                   value={cleanupTo}
                   min={cleanupFrom || undefined}
-                  onChange={(event) => setCleanupTo(event.target.value)}
+                  onChange={(event) => {
+                    setCleanupTo(event.target.value);
+                    setCleanupPreset(null);
+                  }}
                   className="field h-7 w-auto py-0 text-[11px]"
                 />
               </label>

@@ -2886,13 +2886,13 @@ function AppShellContent({ store }: { store: AppStore }) {
                   });
                 }}
                 onStopTracking={(movie) =>
+                  // Убираем из «Продолжить просмотр» только отметку места;
+                  // сохранённая комната wparty и ссылка на видео остаются.
                   store.updateMovie(movie.id, {
                     watchSeason: null,
                     watchEpisode: null,
                     watchMinute: null,
                     watchedAt: null,
-                    watchMode: null,
-                    wpartyUrl: null,
                   })
                 }
               />
@@ -3009,6 +3009,10 @@ function AppShellContent({ store }: { store: AppStore }) {
           onMiniChange={(mini) =>
             setTheater((prev) => (prev ? { ...prev, startMini: mini } : prev))
           }
+          history={state.history.filter(
+            (entry) => entry.movieId === theater.movieId,
+          )}
+          onRevert={handleRevert}
         />
       )}
 

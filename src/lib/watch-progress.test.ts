@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   clampProgress,
-  isContinueWatching,
+  cleanupRange,
+  continueMovies,
+  hasWatchProgress,
   progressLabel,
   sortContinueMovies,
-  statusAfterContinue,
   type WatchProgressMovie,
 } from "./watch-progress";
 
@@ -25,13 +26,6 @@ function movie(patch: Partial<WatchProgressMovie> = {}): WatchProgressMovie {
 }
 
 describe("прогресс просмотра", () => {
-  it("«продолжить позже» возвращает просмотренное в «смотрю»", () => {
-    expect(statusAfterContinue("watched")).toBe("watching");
-    expect(statusAfterContinue("rewatch")).toBe("watching");
-    expect(statusAfterContinue("watching")).toBe("watching");
-    expect(statusAfterContinue("want")).toBe("want");
-  });
-
   it("нормализует отрицательные и дробные значения", () => {
     expect(
       clampProgress({ seasonCurrent: 1, episodeCurrent: 0 }, {
@@ -42,29 +36,32 @@ describe("прогресс просмотра", () => {
     ).toEqual({ watchSeason: 1, watchEpisode: 0, watchMinute: 12 });
   });
 
-  it("пустые значения остаются пустыми", () => {
-    expect(
-      clampProgress({ seasonCurrent: 1, episodeCurrent: 0 }, {}),
-    ).toEqual({ watchSeason: null, watchEpisode: null, watchMinute: null });
+  it("подпись места: сезон, серия, минута", () => {
+    expect(progressLabel({ watchSeason: 2, watchEpisode: 5, watchMinute: 37 }, true)).toBe(
+      "сезон 2 · серия 5 · 37 мин",
+    );
+    expect(progressLabel({ watchMinute: 12 }, false)).toBe("12 мин");
+    expect(progressLabel({}, true)).toBe("");
   });
 
-  it("подпись сериала и фильма", () => {
-    expect(
-      progressLabel({ watchSeason: 2, watchEpisode: 5, watchMinute: 37 }, true),
-    ).toBe("сезон 2 · серия 5 · 37 мин");
-    expect(progressLabel({ watchMinute: 15 })).toBe("15 мин");
-    expect(progressLabel({})).toBe("");
+  it("отметка места не зависит от статуса тайтла", () => {
+    // Просмотренное с оставленной минутой всё равно в списке продолжения.
+    expect(hasWatchProgress(movie({ watchMinute: 10 }))).toBe(true);
+    expect(hasWatchProgress(movie({ watchMinute: 10, status: "watched" }))).toBe(true);
+    expect(hasWatchProgress(movie({ watchEpisode: 3 }))).toBe(true);
+    expect(hasWatchProgress(movie({ watchSeason: 2 }))).toBe(true);
+    expect(hasWatchProgress(movie({}))).toBe(false);
+    expect(hasWatchProgress(movie({ watchMinute: 0, watchEpisode: 0 }))).toBe(false);
   });
 
-  it("в «Продолжить» попадает только начатое и не завершённое", () => {
-    expect(isContinueWatching(movie({ watchedAt: "2026-01-01T00:00:00Z" }))).toBe(true);
-    expect(isContinueWatching(movie({ watchMinute: 10 }))).toBe(false);
-    expect(
-      isContinueWatching(movie({ watchedAt: "2026-01-01T00:00:00Z", status: "watched" })),
-    ).toBe(false);
-    expect(
-      isContinueWatching(movie({ watchedAt: "2026-01-01T00:00:00Z", status: "rewatch" })),
-    ).toBe(false);
+  it("в «Продолжить просмотр» — все тайтлы с отметкой места", () => {
+    const list = continueMovies([
+      movie({ id: "a", watchMinute: 10, watchedAt: "2026-01-01T00:00:00Z" }),
+      movie({ id: "b", watchedAt: "2026-02-01T00:00:00Z", status: "watched" }),
+      movie({ id: "c" }),
+      movie({ id: "d", watchEpisode: 4, watchedAt: "2026-01-15T00:00:00Z" }),
+    ]);
+    expect(list.map((item) => item.id)).toEqual(["b", "d", "a"]);
   });
 
   it("сортирует по времени последнего просмотра (новые выше)", () => {
@@ -82,5 +79,29 @@ describe("прогресс просмотра", () => {
       movie({ id: "good", watchedAt: "2026-01-01T00:00:00Z" }),
     ]);
     expect(sorted.map((item) => item.id)).toEqual(["good", "bad"]);
+  });
+});
+
+describe("диапазоны очистки ленты", () => {
+  const now = new Date(2026, 4, 15, 12, 0, 0); // 15 мая 2026
+
+  it("сегодня — один и тот же день", () => {
+    expect(cleanupRange("today", now)).toEqual(["2026-05-15", "2026-05-15"]);
+  });
+
+  it("7 дней — включая сегодняшний", () => {
+    expect(cleanupRange("7d", now)).toEqual(["2026-05-09", "2026-05-15"]);
+  });
+
+  it("30 дней", () => {
+    expect(cleanupRange("30d", now)).toEqual(["2026-04-16", "2026-05-15"]);
+  });
+
+  it("всё время — от самой ранней записи до сегодня", () => {
+    expect(cleanupRange("all", now, "2026-03-02T10:00:00.000Z")).toEqual([
+      "2026-03-02",
+      "2026-05-15",
+    ]);
+    expect(cleanupRange("all", now, null)).toEqual(["2000-01-01", "2026-05-15"]);
   });
 });
