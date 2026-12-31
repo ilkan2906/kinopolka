@@ -6,7 +6,9 @@ import {
   Check,
   ExternalLink,
   Loader2,
+  Maximize,
   Maximize2,
+  Minimize,
   Minimize2,
   Play,
   Save,
@@ -75,6 +77,45 @@ export function WatchTheater({
   const [mini, setMini] = useState(false);
   // Панель оценки/дат/комментария справа: можно спрятать, чтобы плеер был шире.
   const [panelOpen, setPanelOpen] = useState(true);
+  // Полноэкранный режим плеера: на телефоне для wparty включается сам, для
+  // обычного плеера — кнопкой. Шапка, вкладки и панель оценки скрываются,
+  // iframe получает весь экран.
+  const [immersive, setImmersive] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  const isNarrowScreen = () =>
+    typeof window !== "undefined" &&
+    window.matchMedia("(max-width: 1023px)").matches;
+
+  const toggleFullscreenApi = () => {
+    const el = rootRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.();
+      return;
+    }
+    void el.requestFullscreen?.().then(() => {
+      // На Android пробуем повернуть в горизонтальный режим (может быть запрещено — не критично).
+      try {
+        const orientation = window.screen?.orientation as
+          | (ScreenOrientation & { lock?: (o: string) => Promise<void> })
+          | undefined;
+        void orientation?.lock?.("landscape");
+      } catch {
+        // Игнорируем: блокировка ориентации не везде разрешена.
+      }
+    }).catch(() => {
+      // Нет Fullscreen API (iOS Safari) — остаётся обычный полноэкранный режим.
+    });
+  };
   const [wpartyUrl, setWpartyUrl] = useState<string | null>(null);
   const [wpartyBusy, setWpartyBusy] = useState(false);
   const [wpartyError, setWpartyError] = useState("");
@@ -104,6 +145,9 @@ export function WatchTheater({
       target?.autoplayTab ??
       (movie.watchMode === "wparty" ? "wparty" : "player");
     setTab(initialTab);
+    // На телефоне wparty сразу открывается на весь экран: в узкой рамке
+    // (между шапкой, вкладками и панелью) его интерфейсу не хватает места.
+    setImmersive(initialTab === "wparty" && isNarrowScreen());
     // Мини-режим — только для обычного плеера: у wparty внутри iframe своя
     // раскладка, в нём мини-плеер не нужен и только мешал бы.
     setMini(Boolean(target?.startMini) && initialTab !== "wparty");
@@ -167,6 +211,30 @@ export function WatchTheater({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, wpartyUrl, movieId]);
   /* eslint-enable react-hooks/set-state-in-effect */
+
+  // При повороте/смене ширины экрана: на телефоне wparty — на весь экран,
+  // на широком экране immersive выключается. Хуки — до раннего return.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const onChange = () => setImmersive(tab === "wparty" && mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [tab]);
+
+  // Esc в полноэкранном режиме — выйти из него, а не закрывать всё окно.
+  useEffect(() => {
+    if (!immersive) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        if (document.fullscreenElement) void document.exitFullscreen?.();
+        setImmersive(false);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [immersive]);
 
   const source = useMemo(
     () => parseWatchSource(movie?.watchUrl),
@@ -242,6 +310,7 @@ export function WatchTheater({
       setMini(false);
       onMiniChange?.(false);
     }
+    setImmersive(next === "wparty" && isNarrowScreen());
   };
 
   const stage = () =>
@@ -334,6 +403,7 @@ export function WatchTheater({
   // перезагружается и воспроизведение не сбрасывается.
   return (
     <div
+      ref={rootRef}
       className={cn(
         mini
           ? "fixed bottom-4 right-4 z-[90] w-[min(420px,92vw)] overflow-hidden rounded-2xl border border-line bg-surface shadow-pop"
@@ -344,7 +414,7 @@ export function WatchTheater({
       aria-label={mini ? `Мини-плеер: ${movie.title}` : `Просмотр: ${movie.title}`}
     >
       {/* Верхняя полоса развёрнутого режима */}
-      {!mini && (
+      {!mini && !immersive && (
         <header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface/95 px-4 py-2.5 backdrop-blur sm:px-6">
           <button
             type="button"
@@ -406,8 +476,55 @@ export function WatchTheater({
                 <span className="hidden sm:inline">В мини-плеер</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                setImmersive(true);
+                toggleFullscreenApi();
+              }}
+              title="Во весь экран"
+              aria-label="Во весь экран"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[10.5px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
+            >
+              <Maximize className="h-3.5 w-3.5" />
+            </button>
           </div>
         </header>
+      )}
+
+      {/* В полноэкранном режиме — тонкая верхняя полоса: слева «Выйти»,
+          справа настоящий fullscreen телефона (он же блокирует поворот
+          в ландшафт). iframe забирает всё остальное место и не перекрыт. */}
+      {!mini && immersive && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-black px-2 pt-[max(6px,env(safe-area-inset-top))] pb-1.5 sm:px-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (document.fullscreenElement) void document.exitFullscreen?.();
+              setImmersive(false);
+            }}
+            title="Выйти из полноэкранного режима"
+            aria-label="Выйти из полноэкранного режима"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-semibold text-white/90 transition hover:bg-white/15"
+          >
+            <Minimize className="h-3.5 w-3.5" />
+            <span>Выйти</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleFullscreenApi()}
+            title={isFullscreen ? "Выйти из полноэкранного режима телефона" : "Полноэкранный режим телефона (и поворот в ландшафт)"}
+            aria-label={isFullscreen ? "Выйти из полноэкранного режима телефона" : "Полноэкранный режим телефона"}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-white/90 transition hover:bg-white/15"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize className="h-3.5 w-3.5" />
+            )}
+            <span>{isFullscreen ? "Свернуть" : "Во весь экран"}</span>
+          </button>
+        </div>
       )}
 
       {/* Шапка мини-плеера */}
@@ -454,31 +571,35 @@ export function WatchTheater({
         className={cn(
           mini
             ? ""
-            : "flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden",
+            : immersive
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+              : "flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden",
         )}
       >
         {/* Плеер/комната: на телефоне — фиксированная высота (панель оценки
             под ним, вся колонка прокручивается), на компьютере — две колонки. В мини -
-            маленькое окно 16:9. */}
+            маленькое окно 16:9. В полноэкранном режиме — всё доступное место. */}
         <div
           className={cn(
             mini
               ? "aspect-video w-full overflow-hidden bg-black"
-              : cn(
-                  "flex shrink-0 flex-col overflow-hidden bg-black",
-                  panelOpen
-                    ? "h-[58dvh] min-h-[300px] lg:h-auto lg:min-h-0 lg:flex-1"
-                    : "min-h-0 flex-1",
-                ),
+              : immersive
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden bg-black"
+                : cn(
+                    "flex shrink-0 flex-col overflow-hidden bg-black",
+                    panelOpen
+                      ? "h-[58dvh] min-h-[300px] lg:h-auto lg:min-h-0 lg:flex-1"
+                      : "min-h-0 flex-1",
+                  ),
           )}
         >
-          {!mini && (
+          {!mini && !immersive && (
             <div className="flex items-center gap-1.5 px-3 py-2 sm:px-4">
               <button
                 type="button"
                 onClick={() => changeTab("player")}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition",
+                  "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[10.5px] font-semibold transition sm:px-3 sm:text-[11px]",
                   tab === "player"
                     ? "bg-accent text-accent-ink"
                     : "bg-white/5 text-muted hover:bg-white/10 hover:text-ink",
@@ -491,7 +612,7 @@ export function WatchTheater({
                 type="button"
                 onClick={() => changeTab("wparty")}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition",
+                  "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[10.5px] font-semibold transition sm:px-3 sm:text-[11px]",
                   tab === "wparty"
                     ? "bg-accent text-accent-ink"
                     : "bg-white/5 text-muted hover:bg-white/10 hover:text-ink",
@@ -499,17 +620,18 @@ export function WatchTheater({
                 title="Совместный просмотр на wparty.net"
               >
                 <UsersRound className="h-3.5 w-3.5" />
-                wparty — вместе
+                wparty
               </button>
               {tab === "wparty" && wpartyUrl && (
                 <a
                   href={wpartyUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="ml-auto inline-flex items-center gap-1 text-[10.5px] font-semibold text-muted transition hover:text-accent"
+                  className="ml-auto inline-flex shrink-0 items-center gap-1 text-[10.5px] font-semibold text-muted transition hover:text-accent"
+                  title="Открыть в новой вкладке"
                 >
                   <ExternalLink className="h-3 w-3" />
-                  Открыть в новой вкладке
+                  <span className="hidden sm:inline">Открыть в новой вкладке</span>
                 </a>
               )}
             </div>
@@ -523,7 +645,7 @@ export function WatchTheater({
           >
             {stage()}
           </div>
-          {!mini && (
+          {!mini && !immersive && (
             <p className="border-t border-white/10 px-4 py-1.5 text-[9.5px] leading-relaxed text-faint">
               {tab === "wparty"
                 ? "Комната создана на wparty.net (сторонний сервис, свои условия использования). Видео идёт через wparty, а не через наш сайт." +
@@ -537,7 +659,7 @@ export function WatchTheater({
 
         {/* Панель оценки/дат/комментария: на компьютере справа, на телефоне —
             ниже плеера (прокручивается вместе с колонкой), сворачивается кнопкой */}
-        {!mini && panelOpen && (
+        {!mini && !immersive && panelOpen && (
           <aside className="w-full shrink-0 space-y-3 border-t border-line bg-surface px-4 py-4 sm:px-5 lg:w-[340px] lg:overflow-y-auto lg:border-l lg:border-t-0">
             <div className="space-y-2 rounded-xl border border-line bg-surface-2/40 p-3">
               <div className="flex items-center justify-between gap-2">
