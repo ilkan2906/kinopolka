@@ -452,16 +452,24 @@ export function WatchTheater({
 
       <div
         className={cn(
-          mini ? "" : "flex min-h-0 flex-1 flex-col md:flex-row",
+          mini
+            ? ""
+            : "flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden",
         )}
       >
-        {/* Плеер/комната: в развёрнутом режиме занимает всё место, в мини —
-            маленькое окно 16:9 */}
+        {/* Плеер/комната: на телефоне — фиксированная высота (панель оценки
+            под ним, вся колонка прокручивается), на компьютере — две колонки. В мини -
+            маленькое окно 16:9. */}
         <div
           className={cn(
             mini
               ? "aspect-video w-full overflow-hidden bg-black"
-              : "flex min-h-0 flex-1 flex-col bg-black",
+              : cn(
+                  "flex shrink-0 flex-col overflow-hidden bg-black",
+                  panelOpen
+                    ? "h-[58dvh] min-h-[300px] lg:h-auto lg:min-h-0 lg:flex-1"
+                    : "min-h-0 flex-1",
+                ),
           )}
         >
           {!mini && (
@@ -510,7 +518,7 @@ export function WatchTheater({
             className={cn(
               mini
                 ? "h-full w-full"
-                : "min-h-[52dvh] flex-1 overflow-hidden bg-black md:min-h-0",
+                : "min-h-0 flex-1 overflow-hidden bg-black",
             )}
           >
             {stage()}
@@ -527,9 +535,10 @@ export function WatchTheater({
           )}
         </div>
 
-        {/* Панель оценки/дат/комментария: в развёрнутом режиме, сворачивается кнопкой */}
+        {/* Панель оценки/дат/комментария: на компьютере справа, на телефоне —
+            ниже плеера (прокручивается вместе с колонкой), сворачивается кнопкой */}
         {!mini && panelOpen && (
-          <aside className="w-full shrink-0 space-y-3 overflow-y-auto border-t border-line bg-surface px-4 py-4 sm:px-5 md:w-[340px] md:border-l md:border-t-0">
+          <aside className="w-full shrink-0 space-y-3 border-t border-line bg-surface px-4 py-4 sm:px-5 lg:w-[340px] lg:overflow-y-auto lg:border-l lg:border-t-0">
             <div className="space-y-2 rounded-xl border border-line bg-surface-2/40 p-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-faint">
