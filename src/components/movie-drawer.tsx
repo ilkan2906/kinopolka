@@ -39,6 +39,12 @@ import {
   statusLabelOf,
 } from "@/lib/statuses";
 import {
+  addRewatch,
+  rawRewatches,
+  removeRewatch,
+  updateRewatch,
+} from "@/lib/rewatches";
+import {
   advanceEpisode,
   allEpisodesPatch,
   cn,
@@ -150,6 +156,10 @@ function DrawerBody({
   const [watchOpen, setWatchOpen] = useState(false);
   const toast = useToast();
   const movieHistory = history.filter((entry) => entry.movieId === movie.id);
+  const rewatches = rawRewatches(movie.rewatches);
+  // Пустые строки (только что нажали «Добавить пересмотр», даты ещё не вписаны)
+  // не считаем пересмотром и не показываем в счётчике.
+  const rewatchCount = rewatches.filter((item) => item.startDate || item.endDate).length;
   const total = totalEpisodes(movie);
   const watched = watchedEpisodes(movie);
   const progress = seriesProgress(movie);
@@ -537,7 +547,7 @@ function DrawerBody({
           <CalendarDays className="mt-0.5 h-3.5 w-3.5 shrink-0 text-faint" />
           <div>
             <p className="text-[9px] uppercase tracking-wider text-faint">
-              Даты просмотра
+              Первый просмотр
             </p>
             <p className="mt-0.5 text-[11px] font-medium text-ink">
               {formatDateRange(movie.startDate, movie.endDate)}
@@ -577,6 +587,105 @@ function DrawerBody({
             </p>
           </div>
         </div>
+        {/* Пересмотры: отдельно от первого просмотра, каждый со своими датами. */}
+        {(editable || rewatches.length > 0) && (
+          <div className="col-span-2 flex items-start gap-2 border-t border-line pt-2.5">
+            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-faint" />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <p className="text-[9px] uppercase tracking-wider text-faint">
+                  Пересмотры{rewatchCount > 0 ? ` (${rewatchCount})` : ""}
+                </p>
+                {editable && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdate({ rewatches: addRewatch(movie.rewatches) })
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[10px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Добавить пересмотр
+                  </button>
+                )}
+              </div>
+              {rewatches.length === 0 ? (
+                <p className="mt-1 text-[10px] leading-relaxed text-faint">
+                  Пересмотров пока нет. Добавьте даты, если смотрели тайтл
+                  повторно.
+                </p>
+              ) : (
+                <div className="mt-1.5 space-y-1.5">
+                  {rewatches.map((rewatch, index) => (
+                    <div
+                      key={index}
+                      className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5"
+                    >
+                      <span className="text-[10px] font-semibold text-faint">
+                        #{index + 1}
+                      </span>
+                      {editable ? (
+                        <>
+                          <input
+                            type="date"
+                            value={rewatch.startDate}
+                            aria-label={`Пересмотр ${index + 1}: начало`}
+                            onChange={(event) =>
+                              onUpdate({
+                                rewatches: updateRewatch(
+                                  movie.rewatches,
+                                  index,
+                                  { startDate: event.target.value },
+                                ),
+                              })
+                            }
+                            className="field w-[125px] px-2 py-1 text-[10.5px]"
+                          />
+                          <span className="text-[10px] text-faint">—</span>
+                          <input
+                            type="date"
+                            value={rewatch.endDate}
+                            aria-label={`Пересмотр ${index + 1}: окончание`}
+                            onChange={(event) =>
+                              onUpdate({
+                                rewatches: updateRewatch(
+                                  movie.rewatches,
+                                  index,
+                                  { endDate: event.target.value },
+                                ),
+                              })
+                            }
+                            className="field w-[125px] px-2 py-1 text-[10.5px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdate({
+                                rewatches: removeRewatch(
+                                  movie.rewatches,
+                                  index,
+                                ),
+                              })
+                            }
+                            title="Удалить пересмотр"
+                            aria-label={`Удалить пересмотр ${index + 1}`}
+                            className="rounded-md border border-line bg-surface p-1 text-faint transition hover:border-negative/40 hover:text-negative"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[11px] font-medium text-ink">
+                          {formatDateRange(rewatch.startDate, rewatch.endDate)}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="rounded-xl border border-line bg-surface-2/40 p-3">

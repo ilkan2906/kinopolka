@@ -17,6 +17,7 @@ import type {
   UserRole,
   WatchStatus,
 } from "./types";
+import { normalizeRewatches } from "./rewatches";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -485,6 +486,16 @@ export function roleLabel(role: UserRole) {
 
 export function formatHistoryValue(field: string, value: unknown) {
   if (value === null || value === undefined || value === "") return "—";
+  if (field === "rewatches") {
+    const list = normalizeRewatches(value);
+    if (!list.length) return "—";
+    return list
+      .map((item, index) => {
+        const range = formatDateRange(item.startDate, item.endDate);
+        return `#${index + 1}: ${range}`;
+      })
+      .join("; ");
+  }
   if (Array.isArray(value)) {
     return value.length ? value.join(", ") : "—";
   }

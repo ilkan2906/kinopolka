@@ -170,6 +170,7 @@ export const FIELD_LABELS: Record<string, string> = {
   comment: "Комментарий",
   startDate: "Дата начала",
   endDate: "Дата завершения",
+  rewatches: "Пересмотры",
   collection: "Коллекция",
   trailerKey: "Трейлер",
   listOnly: "Только в списке",

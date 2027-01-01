@@ -55,6 +55,40 @@ function pickYear(text: string): number | null {
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
+  const movieId = parseRutubeId(searchParams.get("id"));
+  if (movieId) {
+    // Проверка конкретного ролика: нужна, чтобы не показывать в карточке
+    // «сохранённый» 3-минутный обрывок вместо полного фильма.
+    try {
+      const detail = await fetch(`https://rutube.ru/api/video/${movieId}/`, {
+        headers: {
+          accept: "application/json",
+          "accept-language": "ru-RU,ru;q=0.9",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120",
+        },
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!detail.ok) {
+        return NextResponse.json({ error: `Rutube ответил ошибкой ${detail.status}` }, { status: 502 });
+      }
+      const info = (await detail.json()) as {
+        title?: string;
+        duration?: number | null;
+        is_hidden?: boolean;
+        is_deleted?: boolean;
+        author?: { name?: string } | null;
+      };
+      return NextResponse.json({
+        id: movieId,
+        title: info.title ?? "",
+        durationSec: typeof info.duration === "number" ? info.duration : null,
+        author: info.author?.name ?? "",
+        unavailable: Boolean(info.is_hidden || info.is_deleted),
+      });
+    } catch {
+      return NextResponse.json({ error: "Rutube недоступен" }, { status: 502 });
+    }
+  }
   const query = (searchParams.get("q") ?? "").trim();
   const year = Number(searchParams.get("year") ?? 0) || null;
   if (query.length < 2) {

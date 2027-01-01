@@ -11,6 +11,8 @@ import {
   Minimize,
   Minimize2,
   Play,
+  RotateCcw,
+  RotateCw,
   Save,
   Star,
   Tv,
@@ -19,6 +21,12 @@ import {
 } from "lucide-react";
 import type { HistoryEntry, Movie, StatusDef } from "@/lib/types";
 import { parseWatchSource } from "@/lib/watch-source";
+import {
+  parseRutubeMessage,
+  formatPlayerTime,
+  rutubeMessage,
+  steppedTime,
+} from "@/lib/rutube-control";
 import { progressLabel } from "@/lib/watch-progress";
 import { cn } from "@/lib/utils";
 import { HistoryPanel } from "./history-panel";
@@ -83,6 +91,22 @@ export function WatchTheater({
   const [immersive, setImmersive] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  // Позиция мини-плеера после перетаскивания (null — угол по умолчанию).
+  const [miniPos, setMiniPos] = useState<{ x: number; y: number } | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  // Идёт перетаскивание: на это время iframe не перехватывает мышь.
+  const [dragging, setDragging] = useState(false);
+  // Позиция и длительность ролика в плеере (для кнопок ±5 сек).
+  const [playerTime, setPlayerTime] = useState(0);
+  const [playerDuration, setPlayerDuration] = useState(0);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -145,12 +169,14 @@ export function WatchTheater({
       target?.autoplayTab ??
       (movie.watchMode === "wparty" ? "wparty" : "player");
     setTab(initialTab);
-    // На телефоне wparty сразу открывается на весь экран: в узкой рамке
-    // (между шапкой, вкладками и панелью) его интерфейсу не хватает места.
-    setImmersive(initialTab === "wparty" && isNarrowScreen());
-    // Мини-режим — только для обычного плеера: у wparty внутри iframe своя
-    // раскладка, в нём мини-плеер не нужен и только мешал бы.
-    setMini(Boolean(target?.startMini) && initialTab !== "wparty");
+    // На телефоне wparty открывается на весь экран: в узкой рамке (между
+    // шапкой, вкладками и панелью) его интерфейсу не хватает места. Но если
+    // тайтл открыли сразу в мини-плеере (?mini=1), остаёмся в мини.
+    setImmersive(
+      initialTab === "wparty" && !target?.startMini && isNarrowScreen(),
+    );
+    // Мини-плеер работает для обеих вкладок (и для Rutube/видео, и для wparty).
+    setMini(Boolean(target?.startMini));
     setRating(movie.rating);
     setStatus(movie.status);
     setComment(movie.comment ?? "");
@@ -217,10 +243,11 @@ export function WatchTheater({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const mq = window.matchMedia("(max-width: 1023px)");
-    const onChange = () => setImmersive(tab === "wparty" && mq.matches);
+    const onChange = () =>
+      setImmersive(tab === "wparty" && !mini && mq.matches);
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
-  }, [tab]);
+  }, [tab, mini]);
 
   // Esc в полноэкранном режиме — выйти из него, а не закрывать всё окно.
   useEffect(() => {
@@ -240,6 +267,111 @@ export function WatchTheater({
     () => parseWatchSource(movie?.watchUrl),
     [movie?.watchUrl],
   );
+
+  // Rutube-плеер сам шлёт текущее время и длительность в родительскую
+  // страницу. Ловим их, чтобы показывать позицию и перематывать на ±5 сек.
+  useEffect(() => {
+    if (tab !== "player") return;
+    if (source?.kind !== "rutube") return;
+    const onMessage = (event: MessageEvent) => {
+      if (iframeRef.current && event.source !== iframeRef.current.contentWindow) {
+        return;
+      }
+      const message = parseRutubeMessage(event.data);
+      if (!message) return;
+      if (message.type === "player:currentTime") {
+        const current = Number(message.data.currentTime ?? message.data.time);
+        const duration = Number(message.data.duration);
+        if (Number.isFinite(current)) setPlayerTime(current);
+        if (Number.isFinite(duration) && duration > 0) setPlayerDuration(duration);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [tab, source?.kind, movieId]);
+
+  // Перемотка на ±5 секунд: <video> двигаем напрямую, Rutube — сообщением.
+  // У YouTube/VK/Archive/wparty публичной команды перемотки нет — там кнопки
+  // не показываем.
+  const canSeekFive = tab === "player" && (source?.kind === "video" || source?.kind === "rutube");
+  const seekBy = (delta: number) => {
+    if (!movie) return;
+    if (source?.kind === "video" && videoRef.current) {
+      const element = videoRef.current;
+      const next = steppedTime(element.currentTime, delta, element.duration);
+      element.currentTime = next;
+      setPlayerTime(next);
+      return;
+    }
+    if (source?.kind === "rutube" && iframeRef.current?.contentWindow) {
+      // relativelySeek: положительное время — вперёд, отрицательное — назад.
+      iframeRef.current.contentWindow.postMessage(
+        rutubeMessage("player:relativelySeek", { time: delta }),
+        "*",
+      );
+    }
+  };
+
+  // Перетаскивание мини-плеера за шапку. Слушаем pointermove на window:
+  // иначе курсор над iframe «съедает» события и окно замирает.
+  useEffect(() => {
+    if (!mini) return;
+    const onMove = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      drag.moved = true;
+      setDragging(true);
+      const box = rootRef.current?.getBoundingClientRect();
+      const width = box?.width ?? 420;
+      const height = box?.height ?? 300;
+      const maxX = Math.max(0, window.innerWidth - width);
+      const maxY = Math.max(0, window.innerHeight - height);
+      setMiniPos({
+        x: Math.min(Math.max(0, drag.originX + dx), maxX),
+        y: Math.min(Math.max(0, drag.originY + dy), maxY),
+      });
+    };
+    const onUp = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      dragRef.current = null;
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [mini]);
+
+  const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    // Нажатие на кнопки (свернуть/закрыть) — не перетаскивание.
+    if ((event.target as HTMLElement).closest("button")) return;
+    if (event.button !== 0 && event.pointerType === "mouse") return;
+    const box = rootRef.current?.getBoundingClientRect();
+    if (!box) return;
+    // Захватываем указатель: иначе, когда курсор уезжает над iframe,
+    // события перестают приходить и окно «застревает».
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Без pointer capture тоже работает — есть дублирующий pointer-events-none на iframe.
+    }
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: miniPos?.x ?? box.left,
+      originY: miniPos?.y ?? box.top,
+      moved: false,
+    };
+  };
 
   if (!movie) return null;
 
@@ -302,15 +434,28 @@ export function WatchTheater({
     toast("Отмечено просмотренным");
   };
 
-  // Переход на вкладку wparty в мини-режиме — сразу разворачиваем: у wparty
-  // нет своего мини-режима, и маленькая рамка ему только мешает.
+  // Мини-плеер: плавающее окошко поверх страницы. Воспроизведение не
+  // сбрасывается — плеер (iframe или <video>) остаётся в том же месте дерева.
+  // Доступен на обеих вкладках, в том числе для wparty: человек может
+  // свернуть фильм и ходить по сайту, пока он идёт.
+  const enterMini = () => {
+    if (document.fullscreenElement) void document.exitFullscreen?.();
+    setImmersive(false);
+    setMini(true);
+    onMiniChange?.(true);
+  };
+
+  const exitMini = () => {
+    setMini(false);
+    onMiniChange?.(false);
+    // Возвращаемся туда, откуда свернули: на телефоне wparty снова займёт
+    // весь экран, а не сожмётся в обрезанную рамку.
+    setImmersive(tab === "wparty" && isNarrowScreen());
+  };
+
   const changeTab = (next: "player" | "wparty") => {
     setTab(next);
-    if (next === "wparty" && mini) {
-      setMini(false);
-      onMiniChange?.(false);
-    }
-    setImmersive(next === "wparty" && isNarrowScreen());
+    setImmersive(next === "wparty" && !mini && isNarrowScreen());
   };
 
   const stage = () =>
@@ -381,6 +526,7 @@ export function WatchTheater({
       ) : (
         <iframe
           key={movie.id + source.embedUrl}
+          ref={iframeRef}
           src={source.embedUrl}
           title={`${movie.title} — ${source.label}`}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
@@ -406,9 +552,16 @@ export function WatchTheater({
       ref={rootRef}
       className={cn(
         mini
-          ? "fixed bottom-4 right-4 z-[90] w-[min(420px,92vw)] overflow-hidden rounded-2xl border border-line bg-surface shadow-pop"
+          ? "fixed z-[90] w-[min(420px,92vw)] overflow-hidden rounded-2xl border border-line bg-surface shadow-pop"
           : "fixed inset-0 z-[80] flex flex-col bg-canvas text-ink",
       )}
+      style={
+        mini
+          ? miniPos
+            ? { left: miniPos.x, top: miniPos.y }
+            : { bottom: 16, right: 16 }
+          : undefined
+      }
       role="dialog"
       aria-modal="true"
       aria-label={mini ? `Мини-плеер: ${movie.title}` : `Просмотр: ${movie.title}`}
@@ -462,20 +615,19 @@ export function WatchTheater({
                 <span className="hidden sm:inline">Открыть на сайте</span>
               </a>
             )}
-            {tab === "player" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMini(true);
-                  onMiniChange?.(true);
-                }}
-                title="Свернуть в мини-плеер"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[10.5px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
-              >
-                <Minimize2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">В мини-плеер</span>
-              </button>
-            )}
+            {/* Мини-плеер доступен на обеих вкладках: и для обычного плеера,
+                и для wparty — сворачивается в плавающее окно, воспроизведение
+                не прерывается (iframe остаётся в том же месте дерева). */}
+            <button
+              type="button"
+              onClick={enterMini}
+              title="Свернуть в мини-плеер"
+              aria-label="Свернуть в мини-плеер"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[10.5px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">В мини-плеер</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -496,26 +648,42 @@ export function WatchTheater({
           справа настоящий fullscreen телефона (он же блокирует поворот
           в ландшафт). iframe забирает всё остальное место и не перекрыт. */}
       {!mini && immersive && (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-black px-2 pt-[max(6px,env(safe-area-inset-top))] pb-1.5 sm:px-3">
+        <div className="flex shrink-0 items-center gap-1.5 border-b border-white/10 bg-black px-2 pt-[max(6px,env(safe-area-inset-top))] pb-1.5 sm:px-3">
           <button
             type="button"
             onClick={() => {
               if (document.fullscreenElement) void document.exitFullscreen?.();
+              // «Выйти» — из полноэкранного режима к оценке и датам.
               setImmersive(false);
+              // На телефоне wparty в обычной рамке обрезается (ему нужно всё
+              // место), поэтому выходим на вкладку «Плеер» — там обычный
+              // плеер и панель оценки. Вернуться в полноэкранный wparty
+              // можно одним нажатием на вкладку «wparty» сверху.
+              if (tab === "wparty" && isNarrowScreen()) changeTab("player");
             }}
-            title="Выйти из полноэкранного режима"
+            title="Выйти из полноэкранного режима к оценке и датам"
             aria-label="Выйти из полноэкранного режима"
             className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-semibold text-white/90 transition hover:bg-white/15"
           >
             <Minimize className="h-3.5 w-3.5" />
-            <span>Выйти</span>
+            <span>Оценка и даты</span>
+          </button>
+          <button
+            type="button"
+            onClick={enterMini}
+            title="Свернуть в мини-плеер"
+            aria-label="Свернуть в мини-плеер"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-white/90 transition hover:bg-white/15"
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">В мини-плеер</span>
           </button>
           <button
             type="button"
             onClick={() => toggleFullscreenApi()}
             title={isFullscreen ? "Выйти из полноэкранного режима телефона" : "Полноэкранный режим телефона (и поворот в ландшафт)"}
             aria-label={isFullscreen ? "Выйти из полноэкранного режима телефона" : "Полноэкранный режим телефона"}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-white/90 transition hover:bg-white/15"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-white/90 transition hover:bg-white/15"
           >
             {isFullscreen ? (
               <Minimize2 className="h-3.5 w-3.5" />
@@ -527,9 +695,16 @@ export function WatchTheater({
         </div>
       )}
 
-      {/* Шапка мини-плеера */}
+      {/* Шапка мини-плеера: за неё можно таскать окно по экрану. */}
       {mini && (
-        <div className="flex items-center gap-2 border-b border-line bg-surface-2/70 px-3 py-2">
+        <div
+          onPointerDown={startDrag}
+          className={cn(
+            "flex touch-none select-none items-center gap-2 border-b border-line bg-surface-2/70 px-3 py-2",
+            dragging ? "cursor-grabbing" : "cursor-grab",
+          )}
+          title="Перетащить окно"
+        >
           <Play className="h-3.5 w-3.5 shrink-0 text-accent" />
           <p className="min-w-0 flex-1 truncate text-[11px] font-semibold text-ink">
             {movie.title}
@@ -545,10 +720,7 @@ export function WatchTheater({
           )}
           <button
             type="button"
-            onClick={() => {
-              setMini(false);
-              onMiniChange?.(false);
-            }}
+            onClick={exitMini}
             title="Развернуть"
             aria-label="Развернуть плеер"
             className="rounded-md border border-line bg-surface p-1 text-muted transition hover:text-accent"
@@ -641,10 +813,41 @@ export function WatchTheater({
               mini
                 ? "h-full w-full"
                 : "min-h-0 flex-1 overflow-hidden bg-black",
+              // Пока тащим окно, iframe не должен перехватывать мышь — иначе
+              // pointermove теряется и мини-плеер «застревает».
+              dragging && "pointer-events-none",
             )}
           >
             {stage()}
           </div>
+          {mini && canSeekFive && (
+            <div className="flex items-center justify-center gap-2 border-t border-line bg-surface px-2 py-1.5">
+              <button
+                type="button"
+                onClick={() => seekBy(-5)}
+                title="Назад на 5 секунд"
+                aria-label="Назад на 5 секунд"
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-[10.5px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>5 сек</span>
+              </button>
+              <span className="text-[10px] tabular-nums text-faint">
+                {formatPlayerTime(playerTime)}
+                {playerDuration > 0 ? ` / ${formatPlayerTime(playerDuration)}` : ""}
+              </span>
+              <button
+                type="button"
+                onClick={() => seekBy(5)}
+                title="Вперёд на 5 секунд"
+                aria-label="Вперёд на 5 секунд"
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-[10.5px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
+              >
+                <span>5 сек</span>
+                <RotateCw className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
           {!mini && !immersive && (
             <p className="border-t border-white/10 px-4 py-1.5 text-[9.5px] leading-relaxed text-faint">
               {tab === "wparty"

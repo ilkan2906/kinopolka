@@ -1,4 +1,4 @@
-import type { CastMember, HistoryEntry, Movie, SeasonInfo, WatchStatus } from "./types";
+import type { CastMember, HistoryEntry, Movie, Rewatch, SeasonInfo, WatchStatus } from "./types";
 import { supabase } from "./supabase";
 
 // Синхронизация с Supabase: постраничная загрузка и догрузка изменений.
@@ -63,6 +63,7 @@ export interface MovieRow {
   comment: string | null;
   start_date: string | null;
   end_date: string | null;
+  rewatches?: Rewatch[] | null;
   collection: string | null;
   collection_tmdb_id?: number | null;
   trailer_key?: string | null;
@@ -152,6 +153,7 @@ export function mapMovie(row: MovieRow): Movie {
     comment: row.comment ?? "",
     startDate: row.start_date ?? "",
     endDate: row.end_date ?? "",
+    rewatches: Array.isArray(row.rewatches) ? row.rewatches : [],
     collection: row.collection ?? "",
     collectionTmdbId: row.collection_tmdb_id ?? null,
     trailerKey: row.trailer_key ?? null,

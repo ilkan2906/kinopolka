@@ -44,6 +44,14 @@ const KIND_HINT: Record<string, string> = {
   iframe: "Встраивание как iframe: сайт должен разрешать показ в рамке",
 };
 
+// «минут» → «2 ч 49 мин» для предупреждения о хронометраже.
+function formatMinutes(total: number): string {
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  if (hours <= 0) return `${minutes} мин`;
+  return minutes > 0 ? `${hours} ч ${minutes} мин` : `${hours} ч`;
+}
+
 // «Смотреть» в карточке тайтла. Если ссылка ещё не сохранена — сайт сам ищет
 // ролик по названию и году (Rutube + Internet Archive) и сразу показывает
 // плеер; если уверенного совпадения нет — предлагает выбрать из найденного.
@@ -124,6 +132,70 @@ export function WatchPlayer({
   const autoTried = useRef("");
   // Найденное автоматически показываем сразу (только уверенное совпадение).
   const [autoHit, setAutoHit] = useState<SearchHit | null>(null);
+  // Сохранённая ссылка Rutube может вести на обрывок/трейлер (так бывало,
+  // когда автопоиск ещё не проверял длительность). Проверяем её один раз
+  // через /api/rutube?id=… и честно предупреждаем, если это не фильм.
+  // Ключ (id + хронометраж) не даёт старому результату прилипнуть к другой ссылке.
+  const savedRutubeId = parseRutubeId(watchUrl);
+  const shortKey = savedRutubeId && durationMin ? `${savedRutubeId}:${durationMin}` : "";
+  const [shortInfo, setShortInfo] = useState<{
+    key: string;
+    title: string;
+    durationSec: number | null;
+  } | null>(null);
+  const savedShort = shortInfo && shortInfo.key === shortKey ? shortInfo : null;
+  // Кандидат на замену короткого ролика полным фильмом (ищется один раз).
+  const [replacement, setReplacement] = useState<{
+    key: string;
+    hit: SearchHit;
+  } | null>(null);
+  const replacementHit =
+    replacement && replacement.key === shortKey ? replacement.hit : null;
+  useEffect(() => {
+    if (!savedRutubeId || !durationMin || durationMin <= 0) return;
+    const key = `${savedRutubeId}:${durationMin}`;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch(`/api/rutube?id=${savedRutubeId}`);
+        if (!response.ok) return;
+        const data = (await response.json()) as {
+          title?: string;
+          durationSec?: number | null;
+        };
+        if (cancelled) return;
+        const sec = data.durationSec ?? null;
+        // Полноценным считаем ролик не короче половины хронометража
+        // (сериал в одной серии — короче, поэтому запас большой).
+        if (!sec || sec >= durationMin * 60 * 0.5) {
+          setShortInfo(null);
+          return;
+        }
+        setShortInfo({ key, title: data.title ?? "", durationSec: sec });
+        // Сразу ищем полноценную замену — с тем же хронометражем.
+        const searchResponse = await fetch(
+          `/api/video-search?q=${encodeURIComponent(title)}${year ? `&year=${year}` : ""}&duration=${durationMin}`,
+        );
+        if (!searchResponse.ok) return;
+        const searchData = (await searchResponse.json()) as {
+          hits?: SearchHit[];
+          best?: SearchHit | null;
+        };
+        if (cancelled) return;
+        const top = searchData.best ?? null;
+        if (top && isConfident(top) && top.id !== savedRutubeId) {
+          setReplacement({ key, hit: top });
+        }
+      } catch {
+        // Проверка не критична — плеер всё равно показываем.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // title/year участвуют только в поиске замены, перезапуск от них не нужен.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedRutubeId, durationMin]);
   const autoUrl = autoHit
     ? autoHit.source === "rutube"
       ? `https://rutube.ru/video/${autoHit.id}/`
@@ -375,6 +447,59 @@ export function WatchPlayer({
             </a>
             <span>{KIND_HINT[effectiveSource.kind] ?? ""}</span>
           </div>
+          {savedShort && (
+            <div className="mt-2 rounded-lg border border-negative/40 bg-negative/5 px-2.5 py-2 text-[10px] leading-relaxed">
+              <p className="font-semibold text-negative">
+                Это не полный фильм: ролик длится всего {formatDuration(savedShort.durationSec)}
+                {durationMin ? ` при хронометраже тайтла ${formatMinutes(durationMin)}` : ""}.
+              </p>
+              {savedShort.title && (
+                <p className="mt-0.5 text-muted">Найдено на Rutube: «{savedShort.title}»</p>
+              )}
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {editable && replacementHit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const parsed = parseWatchSource(
+                        replacementHit.source === "rutube"
+                          ? `https://rutube.ru/video/${replacementHit.id}/`
+                          : `https://archive.org/details/${encodeURIComponent(replacementHit.id)}`,
+                      );
+                      if (!parsed) return;
+                      setReplacement(null);
+                      setShortInfo(null);
+                      onSave({ watchUrl: parsed.url });
+                    }}
+                    className="rounded-md border border-accent/40 bg-accent-soft px-2 py-1 text-[10px] font-semibold text-accent transition hover:bg-accent hover:text-accent-ink"
+                  >
+                    Заменить на полный фильм
+                  </button>
+                )}
+                {editable && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShortInfo(null);
+                      setReplacement(null);
+                      onSave({ watchUrl: null });
+                      setHits(null);
+                      setSearchOpen(true);
+                      void runSearch(true);
+                    }}
+                    className="rounded-md border border-line bg-surface px-2 py-1 text-[10px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
+                  >
+                    Найти полный фильм
+                  </button>
+                )}
+              </div>
+              {editable && replacementHit && (
+                <p className="mt-1 text-[9.5px] text-muted">
+                  Найден полноценный вариант: «{replacementHit.title}» ({formatDuration(replacementHit.durationSec)}).
+                </p>
+              )}
+            </div>
+          )}
         </>
       ) : (
         <div className="rounded-lg border border-dashed border-line px-3 py-4 text-center">
@@ -386,7 +511,9 @@ export function WatchPlayer({
           ) : (
             <p className="text-[10.5px] leading-relaxed text-muted">
               {autoMiss && editable
-                ? "Видео пока не найдено: уверенного совпадения нет. Выберите подходящий ролик из списка ниже или вставьте ссылку вручную."
+                ? hits && hits.length > 0
+                  ? `Полного фильма «${title}» на Rutube и в Internet Archive не нашлось — только трейлеры и короткие ролики. Выберите подходящий ролик из списка ниже или вставьте ссылку вручную.`
+                  : `«${title}» не нашёлся на Rutube и в Internet Archive. Вставьте ссылку вручную или попробуйте другое название в поиске.`
                 : editable
                   ? "Видео пока не найдено. Нажмите «Найти видео» — поищем на Rutube и в Internet Archive, — или вставьте ссылку сами."
                   : "Видео пока не добавлено."}

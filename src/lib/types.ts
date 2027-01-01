@@ -101,6 +101,13 @@ export interface CastMember {
   profileUrl: string;
 }
 
+// Один пересмотр: когда начал и когда закончил смотреть заново.
+// Даты — строки "ГГГГ-ММ-ДД", как в startDate/endDate первого просмотра.
+export interface Rewatch {
+  startDate: string;
+  endDate: string;
+}
+
 // Тег — общая метка для тайтлов. Встроенные теги приходят из ключевых слов
 // TMDb, пользовательские создаёт любой участник полки. Реестр общий: тег,
 // созданный одним человеком, сразу доступен остальным.
@@ -158,6 +165,8 @@ export interface Movie {
   comment: string;
   startDate: string;
   endDate: string;
+  // Все пересмотры по порядку: тайтл можно пересматривать сколько угодно раз.
+  rewatches?: Rewatch[];
   collection: string;
   // Номер официальной коллекции TMDb — по нему подтягиваются новые части.
   collectionTmdbId?: number | null;
@@ -213,6 +222,7 @@ export interface MovieDraft {
   comment: string;
   startDate: string;
   endDate: string;
+  rewatches?: Rewatch[];
   collection: string;
   collectionTmdbId?: number | null;
   trailerKey?: string | null;

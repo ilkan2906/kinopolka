@@ -39,6 +39,12 @@ import { optionsFromDefs, isWatchedStatus } from "@/lib/statuses";
 import { DEMO_CATALOG } from "@/lib/demo-data";
 import type { TmdbSearchItem } from "@/lib/tmdb";
 import { pickBestTmdbMatch } from "@/lib/tmdb-match";
+import {
+  addRewatch,
+  normalizeRewatches,
+  removeRewatch,
+  updateRewatch,
+} from "@/lib/rewatches";
 import type {
   CastMember,
   ListDef,
@@ -126,6 +132,7 @@ function draftFromMovie(
       comment: movie.comment,
       startDate: movie.startDate,
       endDate: movie.endDate,
+      rewatches: normalizeRewatches(movie.rewatches),
       collection: movie.collection,
       collectionTmdbId: movie.collectionTmdbId ?? null,
       trailerKey: movie.trailerKey ?? null,
@@ -171,6 +178,7 @@ function draftFromMovie(
     comment: "",
     startDate: "",
     endDate: "",
+    rewatches: [],
     collection: "",
     collectionTmdbId: null,
     trailerKey: null,
@@ -814,6 +822,7 @@ export function MovieModal({
           : 0,
         trackEpisodes: tracking,
         seasonEpisodes: seasonList,
+        rewatches: normalizeRewatches(draft.rewatches),
       },
       { watchedPartIds },
     );
@@ -2246,6 +2255,91 @@ export function MovieModal({
                 className="field"
               />
             </label>
+          </div>
+
+          {/* Пересмотры: каждый со своими датами начала и окончания. */}
+          <div className="mt-3 rounded-lg border border-line bg-surface-2/40 p-2.5">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="label m-0">
+                Пересмотры{(draft.rewatches ?? []).length > 0
+                  ? ` (${(draft.rewatches ?? []).length})`
+                  : ""}
+              </span>
+              <button
+                type="button"
+                onClick={() => patch({ rewatches: addRewatch(draft.rewatches) })}
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-[10.5px] font-semibold text-ink transition hover:border-accent/40 hover:text-accent"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Добавить пересмотр
+              </button>
+            </div>
+            {(draft.rewatches ?? []).length === 0 ? (
+              <p className="text-[10px] leading-relaxed text-faint">
+                Если смотрели тайтл ещё раз — добавьте даты начала и окончания
+                повторного просмотра. Пересмотров может быть сколько угодно.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {(draft.rewatches ?? []).map((rewatch, index) => (
+                  <div
+                    key={index}
+                    className="flex flex-wrap items-end gap-2 rounded-lg border border-line bg-surface px-2.5 py-2"
+                  >
+                    <span className="pb-1.5 text-[10px] font-semibold text-faint">
+                      #{index + 1}
+                    </span>
+                    <label className="block min-w-[120px] flex-1">
+                      <span className="label">Начал</span>
+                      <input
+                        type="date"
+                        value={rewatch.startDate}
+                        onChange={(event) =>
+                          patch({
+                            rewatches: updateRewatch(
+                              draft.rewatches,
+                              index,
+                              { startDate: event.target.value },
+                            ),
+                          })
+                        }
+                        className="field"
+                      />
+                    </label>
+                    <label className="block min-w-[120px] flex-1">
+                      <span className="label">Закончил</span>
+                      <input
+                        type="date"
+                        value={rewatch.endDate}
+                        onChange={(event) =>
+                          patch({
+                            rewatches: updateRewatch(
+                              draft.rewatches,
+                              index,
+                              { endDate: event.target.value },
+                            ),
+                          })
+                        }
+                        className="field"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patch({
+                          rewatches: removeRewatch(draft.rewatches, index),
+                        })
+                      }
+                      title="Удалить пересмотр"
+                      aria-label={`Удалить пересмотр ${index + 1}`}
+                      className="mb-0.5 rounded-lg border border-line bg-surface p-1.5 text-faint transition hover:border-negative/40 hover:text-negative"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <label className="mt-3 block">

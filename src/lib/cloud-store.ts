@@ -34,6 +34,7 @@ import type {
   UserRole,
 } from "./types";
 import { normalizeTagName, tagKey } from "./tags";
+import { rawRewatches } from "./rewatches";
 import {
   STATUS_COLOR_CHOICES,
   statusesForOwner,
@@ -268,6 +269,7 @@ function movieDraftToRow(
     comment: draft.comment,
     start_date: draft.startDate || null,
     end_date: draft.endDate || null,
+    rewatches: rawRewatches(draft.rewatches),
     collection: draft.collection,
     collection_tmdb_id: draft.collectionTmdbId ?? null,
     trailer_key: draft.trailerKey ?? null,
@@ -316,6 +318,7 @@ const PATCH_COLUMNS: Record<string, string> = {
   comment: "comment",
   startDate: "start_date",
   endDate: "end_date",
+  rewatches: "rewatches",
   collection: "collection",
   collectionTmdbId: "collection_tmdb_id",
   trailerKey: "trailer_key",
@@ -340,6 +343,11 @@ function moviePatchToRow(patch: Partial<Movie>, userId: string) {
     if (!column) continue;
     if (key === "startDate" || key === "endDate") {
       row[column] = value ? value : null;
+    } else if (key === "rewatches") {
+      // Храним как есть, вместе с ещё пустой строкой: иначе после
+      // обновления из базы только что добавленный пересмотр исчезал бы
+      // прямо под руками, пока человек вписывает даты.
+      row[column] = rawRewatches(value);
     } else {
       row[column] = value;
     }
@@ -386,6 +394,7 @@ function draftToMovie(
     comment: draft.comment,
     startDate: draft.startDate,
     endDate: draft.endDate,
+    rewatches: rawRewatches(draft.rewatches),
     collection: draft.collection,
     collectionTmdbId: draft.collectionTmdbId ?? null,
     trailerKey: draft.trailerKey ?? null,
