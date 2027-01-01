@@ -38,6 +38,7 @@ import {
   statusColorOf,
   statusLabelOf,
 } from "@/lib/statuses";
+import { collectionParts } from "@/lib/duplicates";
 import {
   addRewatch,
   rawRewatches,
@@ -168,14 +169,10 @@ function DrawerBody({
   const creator =
     users.find((user) => user.id === movie.createdBy) ?? users[0];
   const changed = comment.trim() !== savedComment;
-  const parts = collectionMovies
-    .filter(
-      (item) =>
-        item.id !== movie.id &&
-        item.collection.trim().toLowerCase() ===
-          movie.collection.trim().toLowerCase(),
-    )
-    .sort((a, b) => a.year - b.year);
+  // Части коллекции — только того же владельца: у другого человека может быть
+  // коллекция с таким же названием («Трансформеры (Коллекция)» была и у
+  // «Теста»), и чужие тайтлы в списке выглядели дублями.
+  const parts = collectionParts(collectionMovies, movie);
   const activeLists = lists.filter((list) => movie.listIds.includes(list.id));
   const ownerId = statuses[0]?.ownerId ?? "";
   const pill = (

@@ -26,6 +26,7 @@ import type {
 } from "@/lib/types";
 import { GENRES } from "@/lib/constants";
 import { isWatchedStatus, statusesForOwner } from "@/lib/statuses";
+import { findDuplicateGroups } from "@/lib/duplicates";
 import {
   cn,
   formatDate,
@@ -59,6 +60,7 @@ const BLOCKS: { id: string; label: string }[] = [
   { id: "countries", label: "Страны" },
   { id: "years", label: "Годы выхода" },
   { id: "collections", label: "Коллекции" },
+  { id: "duplicates", label: "Дубликаты" },
 ];
 
 const ALL_BLOCKS_ON = Object.fromEntries(
@@ -363,6 +365,7 @@ export function StatsView({
       oldestYear,
       wantCount,
       ratedPercent,
+      duplicates: findDuplicateGroups(movies),
     };
   }, [movies, history, types, ownerStatuses]);
 
@@ -1141,6 +1144,64 @@ export function StatsView({
               <p className="py-8 text-center text-[11px] leading-relaxed text-faint">
                 Коллекции можно добавить целиком из TMDb во вкладке «Списки и
                 коллекции».
+              </p>
+            )}
+          </Panel>
+        )}
+
+        {show("duplicates") && (
+          <Panel
+            title="Дубликаты на полке"
+            subtitle="Один и тот же тайтл записан дважды"
+            action={<Layers3 className="h-3.5 w-3.5 text-accent" />}
+            className="lg:col-span-2"
+          >
+            {stats.duplicates.length ? (
+              <div className="space-y-3">
+                {stats.duplicates.map((group) => (
+                  <div
+                    key={group.key}
+                    className="rounded-xl border border-line bg-surface-2/40 p-2.5"
+                  >
+                    <p className="mb-1.5 text-[10px] font-semibold text-muted">
+                      {group.reason === "tmdb"
+                        ? `Совпадение по TMDb — ${plural(group.movies.length, "запись", "записи", "записей")} на один тайтл`
+                        : `Одинаковое название и год — ${plural(group.movies.length, "запись", "записи", "записей")}`}
+                    </p>
+                    <div className="space-y-1.5">
+                      {group.movies.map((dupe) => (
+                        <button
+                          key={dupe.id}
+                          type="button"
+                          onClick={() => onOpenMovie(dupe)}
+                          className="flex w-full items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5 text-left transition hover:border-accent/40"
+                        >
+                          <Poster movie={dupe} variant="xs" customTypes={types} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[11px] font-semibold text-ink">
+                              {dupe.title}
+                            </span>
+                            <span className="block text-[9px] text-faint">
+                              {dupe.year || "—"} · {typeLabel(dupe.type, types)} ·
+                              добавлен {formatDate(dupe.createdAt)}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-[9.5px] text-faint">
+                            открыть
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <p className="text-[9.5px] leading-relaxed text-faint">
+                  Откройте лишнюю копию в карточке и удалите её — останется одна.
+                </p>
+              </div>
+            ) : (
+              <p className="py-8 text-center text-[11px] leading-relaxed text-faint">
+                Дубликатов не нашлось. Проверяем по номеру TMDb и по
+                названию с годом.
               </p>
             )}
           </Panel>

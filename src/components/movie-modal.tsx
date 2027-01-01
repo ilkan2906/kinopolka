@@ -698,15 +698,19 @@ export function MovieModal({
   const collectionParts = useMemo(() => {
     const name = draft.collection.trim().toLowerCase();
     if (!name) return [];
+    // Своя коллекция: у другого человека может быть коллекция с тем же
+    // названием, и чужие тайтлы в форме выглядели бы дублями.
+    const owner = movie?.createdBy ?? currentUserId;
     return allMovies
       .filter(
         (item) =>
           item.id !== movie?.id &&
           editableParts.has(item.id) &&
-          item.collection.trim().toLowerCase() === name,
+          item.collection.trim().toLowerCase() === name &&
+          item.createdBy === owner,
       )
       .sort((a, b) => a.year - b.year);
-  }, [allMovies, draft.collection, movie?.id, editableParts]);
+  }, [allMovies, draft.collection, movie?.id, movie?.createdBy, editableParts, currentUserId]);
 
   const applyCatalog = (item: (typeof DEMO_CATALOG)[number]) => {
     const type = typeOptions.find((value) => value.id === item.type);
