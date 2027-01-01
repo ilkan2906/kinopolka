@@ -175,8 +175,10 @@ export function WatchTheater({
     setImmersive(
       initialTab === "wparty" && !target?.startMini && isNarrowScreen(),
     );
-    // Мини-плеер работает для обеих вкладок (и для Rutube/видео, и для wparty).
-    setMini(Boolean(target?.startMini));
+    // Наш мини-плеер — только для обычного плеера (Rutube/видео). У wparty
+    // внутри комнаты уже есть свой мини-плеер (картинка в картинке) в его
+    // плеере — поэтому на вкладке wparty ours не включаем.
+    setMini(Boolean(target?.startMini) && initialTab !== "wparty");
     setRating(movie.rating);
     setStatus(movie.status);
     setComment(movie.comment ?? "");
@@ -434,10 +436,11 @@ export function WatchTheater({
     toast("Отмечено просмотренным");
   };
 
-  // Мини-плеер: плавающее окошко поверх страницы. Воспроизведение не
-  // сбрасывается — плеер (iframe или <video>) остаётся в том же месте дерева.
-  // Доступен на обеих вкладках, в том числе для wparty: человек может
-  // свернуть фильм и ходить по сайту, пока он идёт.
+  // Мини-плеер: плавающее окошко поверх страницы для «Плеера» (Rutube, YouTube,
+  // VK, видеофайл). Воспроизведение не сбрасывается — плеер остаётся в том же
+  // месте дерева. Для wparty он не используется: у wparty есть свой мини-плеер
+  // внутри его собственного плеера (наш брал бы всё iframe целиком — с шапкой и
+  // чатом wparty, что человеку не нужно).
   const enterMini = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.();
     setImmersive(false);
@@ -448,14 +451,17 @@ export function WatchTheater({
   const exitMini = () => {
     setMini(false);
     onMiniChange?.(false);
-    // Возвращаемся туда, откуда свернули: на телефоне wparty снова займёт
-    // весь экран, а не сожмётся в обрезанную рамку.
-    setImmersive(tab === "wparty" && isNarrowScreen());
   };
 
   const changeTab = (next: "player" | "wparty") => {
     setTab(next);
-    setImmersive(next === "wparty" && !mini && isNarrowScreen());
+    // Переход на wparty в нашем мини-режиме — разворачиваем: wparty нужна
+    // полная рамка (у него своя раскладка и свой мини-плеер).
+    if (next === "wparty" && mini) {
+      setMini(false);
+      onMiniChange?.(false);
+    }
+    setImmersive(next === "wparty" && isNarrowScreen());
   };
 
   const stage = () =>
@@ -615,19 +621,21 @@ export function WatchTheater({
                 <span className="hidden sm:inline">Открыть на сайте</span>
               </a>
             )}
-            {/* Мини-плеер доступен на обеих вкладках: и для обычного плеера,
-                и для wparty — сворачивается в плавающее окно, воспроизведение
-                не прерывается (iframe остаётся в том же месте дерева). */}
-            <button
-              type="button"
-              onClick={enterMini}
-              title="Свернуть в мини-плеер"
-              aria-label="Свернуть в мини-плеер"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[10.5px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
-            >
-              <Minimize2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">В мини-плеер</span>
-            </button>
+            {/* Мини-плеер — только для обычного плеера. У wparty свой мини-плеер
+                внутри его плеера (картинка в картинке), наш брал бы всё iframe
+                вместе с шапкой и чатом wparty. */}
+            {tab === "player" && (
+              <button
+                type="button"
+                onClick={enterMini}
+                title="Свернуть в мини-плеер"
+                aria-label="Свернуть в мини-плеер"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[10.5px] font-semibold text-muted transition hover:border-accent/40 hover:text-accent"
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">В мини-плеер</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -668,16 +676,18 @@ export function WatchTheater({
             <Minimize className="h-3.5 w-3.5" />
             <span>Оценка и даты</span>
           </button>
-          <button
-            type="button"
-            onClick={enterMini}
-            title="Свернуть в мини-плеер"
-            aria-label="Свернуть в мини-плеер"
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-white/90 transition hover:bg-white/15"
-          >
-            <Minimize2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">В мини-плеер</span>
-          </button>
+          {tab === "player" && (
+            <button
+              type="button"
+              onClick={enterMini}
+              title="Свернуть в мини-плеер"
+              aria-label="Свернуть в мини-плеер"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-white/90 transition hover:bg-white/15"
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">В мини-плеер</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => toggleFullscreenApi()}
